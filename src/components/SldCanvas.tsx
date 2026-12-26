@@ -846,7 +846,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
       style={{ backgroundColor: th.bg }}
     >
       {/* Canvas Floating Controls */}
-      <div className="no-print absolute top-3 right-3 z-20 flex items-center gap-1.5 bg-slate-900/95 border border-slate-700/80 rounded-lg px-2 py-1.5 shadow-lg backdrop-blur">
+      <div className="no-print print:hidden absolute top-3 right-3 z-20 flex items-center gap-1.5 bg-slate-900/95 border border-slate-700/80 rounded-lg px-2 py-1.5 shadow-lg backdrop-blur">
         <button
           onClick={() => setIsSelectBoxMode((v) => !v)}
           className={`flex items-center gap-1 px-2 py-1 text-xs font-medium rounded ${
@@ -951,7 +951,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
       </div>
 
       {isConnectMode && (
-        <div className="no-print absolute top-3 left-3 z-20 bg-amber-600 text-white text-xs px-3 py-1.5 rounded-lg shadow">
+        <div className="no-print print:hidden absolute top-3 left-3 z-20 bg-amber-600 text-white text-xs px-3 py-1.5 rounded-lg shadow">
           {connectSourceId
             ? `โหมดเดินสาย: คลิกที่อุปกรณ์ปลายทางเพื่อเชื่อมจาก "${nodeMap.get(connectSourceId)?.label}"`
             : 'โหมดเดินสาย: คลิกที่อุปกรณ์ต้นทาง (เช่น TR, MDP, EDP, DB)'}
@@ -959,7 +959,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
       )}
 
       {selectedNodeIds.length > 0 && !selectedTitleBlock && (
-        <div className="no-print absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-1.5 bg-slate-900/95 border border-sky-500/60 rounded-lg px-2.5 py-1.5 shadow-xl backdrop-blur text-xs text-slate-200">
+        <div className="no-print print:hidden absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-1.5 bg-slate-900/95 border border-sky-500/60 rounded-lg px-2.5 py-1.5 shadow-xl backdrop-blur text-xs text-slate-200">
           <span className="font-semibold text-sky-300 px-1">
             เลือก {selectedNodeIds.length} รายการ
           </span>
@@ -1058,7 +1058,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
       )}
 
       {selectedTitleBlock && onUpdateMeta && (
-        <div className="no-print absolute bottom-3 right-3 z-20 flex flex-wrap items-center gap-2 bg-slate-900/95 border border-sky-500/60 rounded-lg px-3 py-2 shadow-xl backdrop-blur text-xs text-slate-200">
+        <div className="no-print print:hidden absolute bottom-3 right-3 z-20 flex flex-wrap items-center gap-2 bg-slate-900/95 border border-sky-500/60 rounded-lg px-3 py-2 shadow-xl backdrop-blur text-xs text-slate-200">
           <span className="font-semibold text-sky-300">Title Box:</span>
           <div className="flex items-center gap-1">
             <span className="text-[11px] text-slate-400">กว้าง</span>
