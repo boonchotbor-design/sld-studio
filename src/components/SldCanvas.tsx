@@ -1,14 +1,19 @@
 import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BoxSelect,
   CheckCircle2,
-  Maximize2,
-  Printer,
+  ClipboardPaste,
+  Copy,
+  CopyPlus,
   Download,
+  Maximize2,
+  Moon,
+  Printer,
+  Sun,
+  Trash2,
   ZoomIn,
   ZoomOut,
-  Sun,
-  Moon,
 } from 'lucide-react';
 import type {
   CircuitCalcResult,
@@ -24,16 +29,23 @@ interface SldCanvasProps {
   edges: SldEdge[];
   analysis: DesignAnalysisResult;
   selectedNodeId: string | null;
+  selectedNodeIds?: string[];
   selectedEdgeId: string | null;
   selectedTitleBlock?: boolean;
   connectSourceId: string | null;
   isConnectMode: boolean;
   onSelectNode: (id: string | null) => void;
+  onSelectNodes?: (ids: string[]) => void;
   onSelectEdge: (id: string | null) => void;
   onSelectTitleBlock?: (selected: boolean) => void;
   onUpdateMeta?: (patch: Partial<ProjectMeta>) => void;
   onMoveNode: (id: string, x: number, y: number) => void;
+  onMoveNodes?: (moves: { id: string; x: number; y: number }[]) => void;
   onResizeNode: (id: string, width: number, height: number) => void;
+  onCopySelected?: () => void;
+  onPasteClipboard?: () => void;
+  onDuplicateSelected?: () => void;
+  onDeleteSelected?: () => void;
   onUpdateEdgeRoute: (
     id: string,
     patch: { midOffsetY?: number; fromOffsetX?: number; toOffsetX?: number; cbPosRatio?: number }
@@ -48,16 +60,23 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   edges,
   analysis,
   selectedNodeId,
+  selectedNodeIds = selectedNodeId ? [selectedNodeId] : [],
   selectedEdgeId,
   selectedTitleBlock = false,
   connectSourceId,
   isConnectMode,
   onSelectNode,
+  onSelectNodes,
   onSelectEdge,
   onSelectTitleBlock,
   onUpdateMeta,
   onMoveNode,
+  onMoveNodes,
   onResizeNode,
+  onCopySelected,
+  onPasteClipboard,
+  onDuplicateSelected,
+  onDeleteSelected,
   onUpdateEdgeRoute,
   onConnectNodes,
   svgRef: externalSvgRef,
@@ -68,10 +87,19 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   const [zoom, setZoom] = useState(0.76);
   const [pan, setPan] = useState({ x: 16, y: 12 });
   const [cadWhite, setCadWhite] = useState(true);
+  const [isSelectBoxMode, setIsSelectBoxMode] = useState(false);
+  const [marquee, setMarquee] = useState<{
+    startX: number;
+    startY: number;
+    currX: number;
+    currY: number;
+    additive: boolean;
+  } | null>(null);
   const [draggingNode, setDraggingNode] = useState<{
     id: string;
     offsetX: number;
     offsetY: number;
+    initialPositions: Map<string, { x: number; y: number }>;
   } | null>(null);
   const [resizingNode, setResizingNode] = useState<{
     id: string;
@@ -169,7 +197,21 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
 
   const handleMouseDownCanvas = (e: React.MouseEvent<SVGSVGElement>) => {
     if (e.target === svgRef.current || (e.target as SVGElement).dataset.bg === 'true') {
+      if (isSelectBoxMode || e.shiftKey) {
+        const pt = toCanvasCoords(e.clientX, e.clientY);
+        onSelectEdge(null);
+        onSelectTitleBlock?.(false);
+        setMarquee({
+          startX: pt.x,
+          startY: pt.y,
+          currX: pt.x,
+          currY: pt.y,
+          additive: e.shiftKey && selectedNodeIds.length > 0,
+        });
+        return;
+      }
       onSelectNode(null);
+      onSelectNodes?.([]);
       onSelectEdge(null);
       onSelectTitleBlock?.(false);
       setIsPanning({
@@ -182,7 +224,10 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   };
 
   const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (resizingTitle) {
+    if (marquee) {
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      setMarquee((prev) => (prev ? { ...prev, currX: pt.x, currY: pt.y } : null));
+    } else if (resizingTitle) {
       const pt = toCanvasCoords(e.clientX, e.clientY);
       const dx = pt.x - resizingTitle.startX;
       const dy = pt.y - resizingTitle.startY;
@@ -242,7 +287,18 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
       const pt = toCanvasCoords(e.clientX, e.clientY);
       const snappedX = Math.round((pt.x - draggingNode.offsetX) / 10) * 10;
       const snappedY = Math.round((pt.y - draggingNode.offsetY) / 10) * 10;
-      onMoveNode(draggingNode.id, snappedX, snappedY);
+      const anchorOrig = draggingNode.initialPositions.get(draggingNode.id);
+      if (anchorOrig && onMoveNodes && draggingNode.initialPositions.size > 1) {
+        const dx = snappedX - anchorOrig.x;
+        const dy = snappedY - anchorOrig.y;
+        const moves: { id: string; x: number; y: number }[] = [];
+        draggingNode.initialPositions.forEach((pos, id) => {
+          moves.push({ id, x: pos.x + dx, y: pos.y + dy });
+        });
+        onMoveNodes(moves);
+      } else {
+        onMoveNode(draggingNode.id, snappedX, snappedY);
+      }
     } else if (isPanning) {
       setPan({
         x: isPanning.origX + (e.clientX - isPanning.startX),
@@ -252,6 +308,30 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   };
 
   const handleMouseUp = () => {
+    if (marquee) {
+      const minX = Math.min(marquee.startX, marquee.currX);
+      const maxX = Math.max(marquee.startX, marquee.currX);
+      const minY = Math.min(marquee.startY, marquee.currY);
+      const maxY = Math.max(marquee.startY, marquee.currY);
+      if (maxX - minX > 4 || maxY - minY > 4) {
+        const hitIds = nodes
+          .filter(
+            (n) =>
+              n.x + n.width >= minX &&
+              n.x <= maxX &&
+              n.y + n.height >= minY &&
+              n.y <= maxY
+          )
+          .map((n) => n.id);
+        if (marquee.additive) {
+          const merged = Array.from(new Set([...selectedNodeIds, ...hitIds]));
+          onSelectNodes?.(merged);
+        } else {
+          onSelectNodes?.(hitIds);
+        }
+      }
+      setMarquee(null);
+    }
     setDraggingNode(null);
     setResizingNode(null);
     setResizingTitle(null);
@@ -744,6 +824,19 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
       {/* Canvas Floating Controls */}
       <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5 bg-slate-900/95 border border-slate-700/80 rounded-lg px-2 py-1.5 shadow-lg backdrop-blur">
         <button
+          onClick={() => setIsSelectBoxMode((v) => !v)}
+          className={`flex items-center gap-1 px-2 py-1 text-xs font-medium rounded ${
+            isSelectBoxMode
+              ? 'bg-sky-600 text-white'
+              : 'text-slate-300 hover:bg-slate-800'
+          }`}
+          title="โหมดลากกรอบเลือกหลายอุปกรณ์ (หรือกด Shift + ลากบนพื้นที่ว่าง)"
+        >
+          <BoxSelect className="w-3.5 h-3.5" />
+          เลือกกรอบ
+        </button>
+        <div className="w-px h-4 bg-slate-700 mx-0.5" />
+        <button
           onClick={() => setCadWhite((v) => !v)}
           className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-amber-300 hover:bg-slate-800 rounded"
           title="สลับโหมดสีแบบ CAD ขาว (AIS) / Dark Studio"
@@ -803,6 +896,58 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
           {connectSourceId
             ? `โหมดเดินสาย: คลิกที่อุปกรณ์ปลายทางเพื่อเชื่อมจาก "${nodeMap.get(connectSourceId)?.label}"`
             : 'โหมดเดินสาย: คลิกที่อุปกรณ์ต้นทาง (เช่น TR, MDP, EDP, DB)'}
+        </div>
+      )}
+
+      {selectedNodeIds.length > 0 && !selectedTitleBlock && (
+        <div className="absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-1.5 bg-slate-900/95 border border-sky-500/60 rounded-lg px-2.5 py-1.5 shadow-xl backdrop-blur text-xs text-slate-200">
+          <span className="font-semibold text-sky-300 px-1">
+            เลือก {selectedNodeIds.length} รายการ
+          </span>
+          <div className="w-px h-4 bg-slate-700" />
+          {onCopySelected && (
+            <button
+              onClick={onCopySelected}
+              className="flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+              title="คัดลอกที่เลือก (Ctrl+C)"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              คัดลอก
+            </button>
+          )}
+          {onPasteClipboard && (
+            <button
+              onClick={onPasteClipboard}
+              className="flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+              title="วาง (Ctrl+V)"
+            >
+              <ClipboardPaste className="w-3.5 h-3.5" />
+              วาง
+            </button>
+          )}
+          {onDuplicateSelected && (
+            <button
+              onClick={onDuplicateSelected}
+              className="flex items-center gap-1 px-2 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white font-medium"
+              title="ทำสำเนาทันที (Ctrl+D)"
+            >
+              <CopyPlus className="w-3.5 h-3.5" />
+              ทำสำเนา
+            </button>
+          )}
+          {onDeleteSelected && (
+            <button
+              onClick={onDeleteSelected}
+              className="flex items-center gap-1 px-2 py-1 rounded bg-rose-950/70 hover:bg-rose-900 text-rose-300"
+              title="ลบที่เลือก (Delete)"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              ลบ
+            </button>
+          )}
+          <span className="text-[10px] text-slate-400 pl-1 hidden sm:inline">
+            ลากเพื่อย้ายพร้อมกัน · Shift+คลิก/ลากกรอบ เลือกเพิ่ม
+          </span>
         </div>
       )}
 
@@ -1180,7 +1325,8 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
 
           {/* Nodes */}
           {nodes.map((node) => {
-            const isSelected = selectedNodeId === node.id;
+            const isSelected = selectedNodeIds.includes(node.id);
+            const isSingleSelected = isSelected && selectedNodeIds.length === 1;
             const isConnectSrc = connectSourceId === node.id;
             const busInfo = analysis.buses[node.id];
 
@@ -1205,13 +1351,39 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                     }
                     return;
                   }
-                  onSelectNode(node.id);
+
                   onSelectEdge(null);
+                  onSelectTitleBlock?.(false);
+
+                  if (e.shiftKey || e.ctrlKey || e.metaKey) {
+                    const exists = selectedNodeIds.includes(node.id);
+                    const nextIds = exists
+                      ? selectedNodeIds.filter((id) => id !== node.id)
+                      : [...selectedNodeIds, node.id];
+                    onSelectNodes?.(nextIds);
+                    return;
+                  }
+
+                  const activeIds = selectedNodeIds.includes(node.id)
+                    ? selectedNodeIds
+                    : [node.id];
+                  if (!selectedNodeIds.includes(node.id)) {
+                    onSelectNodes?.([node.id]);
+                  }
+
                   const pt = toCanvasCoords(e.clientX, e.clientY);
+                  const initialPositions = new Map<string, { x: number; y: number }>();
+                  activeIds.forEach((id) => {
+                    const target = nodeMap.get(id);
+                    if (target) {
+                      initialPositions.set(id, { x: target.x, y: target.y });
+                    }
+                  });
                   setDraggingNode({
                     id: node.id,
                     offsetX: pt.x - node.x,
                     offsetY: pt.y - node.y,
+                    initialPositions,
                   });
                 }}
               >
@@ -1263,7 +1435,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                 </text>
 
                 {/* Resize Handles when Node is Selected */}
-                {isSelected && (
+                {isSingleSelected && (
                   <g>
                     {/* Right edge handle */}
                     <rect
@@ -1342,6 +1514,21 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
               </g>
             );
           })}
+
+          {/* Marquee Multi-Selection Box */}
+          {marquee && (
+            <rect
+              x={Math.min(marquee.startX, marquee.currX)}
+              y={Math.min(marquee.startY, marquee.currY)}
+              width={Math.abs(marquee.currX - marquee.startX)}
+              height={Math.abs(marquee.currY - marquee.startY)}
+              fill="rgba(56, 189, 248, 0.14)"
+              stroke={th.accent}
+              strokeWidth={1.5}
+              strokeDasharray="5 3"
+              pointerEvents="none"
+            />
+          )}
 
           {/* Bottom SYMBOLS & NOTES Strip (AIS Consultant Standard with Vector Symbols) */}
           <g transform={`translate(${sheetMargin}, ${bottomStripY})`}>

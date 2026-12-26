@@ -298,12 +298,22 @@ export function App() {
   const [edges, setEdges] = useState<SldEdge[]>(initialTemplate.edges);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('sld');
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
+  const selectedNodeId = selectedNodeIds.length === 1 ? selectedNodeIds[0] : null;
+  const setSelectedNodeId = useCallback(
+    (id: string | null) => setSelectedNodeIds(id ? [id] : []),
+    []
+  );
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [selectedTitleBlock, setSelectedTitleBlock] = useState(false);
   const [isConnectMode, setIsConnectMode] = useState(false);
   const [connectSourceId, setConnectSourceId] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const clipboardRef = useRef<{
+    nodes: SldNode[];
+    edges: SldEdge[];
+    pasteCount: number;
+  } | null>(null);
   const fileHandleRef = useRef<FileSystemFileHandleLike | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [currentFileName, setCurrentFileName] = useState<string | null>(null);
@@ -434,8 +444,109 @@ export function App() {
     await handleSaveAsProject();
   }, [edges, flashSaveStatus, handleSaveAsProject, meta, nodes]);
 
+  const handleCopySelected = useCallback(() => {
+    if (selectedNodeIds.length === 0) return;
+    const selectedSet = new Set(selectedNodeIds);
+    const copiedNodes = nodes
+      .filter((n) => selectedSet.has(n.id))
+      .map((n) => structuredClone(n));
+    const copiedEdges = edges
+      .filter((e) => selectedSet.has(e.fromId) && selectedSet.has(e.toId))
+      .map((e) => structuredClone(e));
+    clipboardRef.current = { nodes: copiedNodes, edges: copiedEdges, pasteCount: 0 };
+    flashSaveStatus(`คัดลอก ${copiedNodes.length} อุปกรณ์แล้ว`);
+  }, [edges, flashSaveStatus, nodes, selectedNodeIds]);
+
+  const pasteItems = useCallback(
+    (sourceNodes: SldNode[], sourceEdges: SldEdge[], offset: number) => {
+      if (sourceNodes.length === 0) return;
+      const stamp = Date.now().toString(36);
+      const idMap = new Map<string, string>();
+      const newNodes: SldNode[] = sourceNodes.map((n, idx) => {
+        const newId = `n-${stamp}-${idx}-${Math.random().toString(36).slice(2, 5)}`;
+        idMap.set(n.id, newId);
+        return {
+          ...structuredClone(n),
+          id: newId,
+          x: n.x + offset,
+          y: n.y + offset,
+        };
+      });
+
+      const baseEdgeNum = edges.length + 1;
+      const newEdges: SldEdge[] = sourceEdges
+        .map((e, idx) => {
+          const newFrom = idMap.get(e.fromId);
+          const newTo = idMap.get(e.toId);
+          if (!newFrom || !newTo) return null;
+          return {
+            ...structuredClone(e),
+            id: `e-${stamp}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+            fdrNo: `F${baseEdgeNum + idx}`,
+            fromId: newFrom,
+            toId: newTo,
+          };
+        })
+        .filter((e): e is SldEdge => e !== null);
+
+      setNodes((prev) => [...prev, ...newNodes]);
+      if (newEdges.length > 0) {
+        setEdges((prev) => [...prev, ...newEdges]);
+      }
+      setSelectedNodeIds(newNodes.map((n) => n.id));
+      setSelectedEdgeId(null);
+      setSelectedTitleBlock(false);
+    },
+    [edges.length]
+  );
+
+  const handlePasteClipboard = useCallback(() => {
+    const clip = clipboardRef.current;
+    if (!clip || clip.nodes.length === 0) return;
+    clip.pasteCount += 1;
+    pasteItems(clip.nodes, clip.edges, 40 * clip.pasteCount);
+  }, [pasteItems]);
+
+  const handleDuplicateSelected = useCallback(() => {
+    if (selectedNodeIds.length === 0) return;
+    const selectedSet = new Set(selectedNodeIds);
+    const copiedNodes = nodes.filter((n) => selectedSet.has(n.id));
+    const copiedEdges = edges.filter(
+      (e) => selectedSet.has(e.fromId) && selectedSet.has(e.toId)
+    );
+    pasteItems(copiedNodes, copiedEdges, 40);
+  }, [edges, nodes, pasteItems, selectedNodeIds]);
+
+  const handleDeleteSelectedNodes = useCallback(() => {
+    if (selectedNodeIds.length === 0) return;
+    const delSet = new Set(selectedNodeIds);
+    setNodes((prev) => prev.filter((n) => !delSet.has(n.id)));
+    setEdges((prev) =>
+      prev.filter((e) => !delSet.has(e.fromId) && !delSet.has(e.toId))
+    );
+    setSelectedNodeIds([]);
+  }, [selectedNodeIds]);
+
+  const handleMoveNodes = useCallback((moves: { id: string; x: number; y: number }[]) => {
+    const moveMap = new Map(moves.map((m) => [m.id, m]));
+    setNodes((prev) =>
+      prev.map((n) => {
+        const m = moveMap.get(n.id);
+        return m ? { ...n, x: m.x, y: m.y } : n;
+      })
+    );
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         if (e.shiftKey) {
@@ -443,11 +554,70 @@ export function App() {
         } else {
           void handleSaveProject();
         }
+        return;
+      }
+
+      if (isTyping) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+        if (selectedNodeIds.length > 0) {
+          e.preventDefault();
+          handleCopySelected();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+        if (clipboardRef.current && clipboardRef.current.nodes.length > 0) {
+          e.preventDefault();
+          handlePasteClipboard();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        if (selectedNodeIds.length > 0) {
+          e.preventDefault();
+          handleDuplicateSelected();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+        if (activeTab === 'sld' && nodes.length > 0) {
+          e.preventDefault();
+          setSelectedNodeIds(nodes.map((n) => n.id));
+          setSelectedEdgeId(null);
+          setSelectedTitleBlock(false);
+        }
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selectedNodeIds.length > 0) {
+          e.preventDefault();
+          handleDeleteSelectedNodes();
+        } else if (selectedEdgeId) {
+          e.preventDefault();
+          setEdges((prev) => prev.filter((edge) => edge.id !== selectedEdgeId));
+          setSelectedEdgeId(null);
+        }
+      } else if (
+        selectedNodeIds.length > 0 &&
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 20 : 10;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        const selSet = new Set(selectedNodeIds);
+        setNodes((prev) =>
+          prev.map((n) => (selSet.has(n.id) ? { ...n, x: n.x + dx, y: n.y + dy } : n))
+        );
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleSaveAsProject, handleSaveProject]);
+  }, [
+    activeTab,
+    handleCopySelected,
+    handleDeleteSelectedNodes,
+    handleDuplicateSelected,
+    handlePasteClipboard,
+    handleSaveAsProject,
+    handleSaveProject,
+    nodes,
+    selectedEdgeId,
+    selectedNodeIds,
+  ]);
 
   const loadParsedProject = (text: string, filename: string, handle: FileSystemFileHandleLike | null) => {
     try {
@@ -836,6 +1006,7 @@ export function App() {
                 edges={edges}
                 analysis={analysis}
                 selectedNodeId={selectedNodeId}
+                selectedNodeIds={selectedNodeIds}
                 selectedEdgeId={selectedEdgeId}
                 selectedTitleBlock={selectedTitleBlock}
                 connectSourceId={connectSourceId}
@@ -848,6 +1019,10 @@ export function App() {
                     if (id) setSelectedTitleBlock(false);
                   }
                 }}
+                onSelectNodes={(ids) => {
+                  setSelectedNodeIds(ids);
+                  if (ids.length > 0) setSelectedTitleBlock(false);
+                }}
                 onSelectEdge={(id) => {
                   setSelectedEdgeId(id);
                   if (id) setSelectedTitleBlock(false);
@@ -859,6 +1034,11 @@ export function App() {
                     prev.map((n) => (n.id === id ? { ...n, x, y } : n))
                   )
                 }
+                onMoveNodes={handleMoveNodes}
+                onCopySelected={handleCopySelected}
+                onPasteClipboard={handlePasteClipboard}
+                onDuplicateSelected={handleDuplicateSelected}
+                onDeleteSelected={handleDeleteSelectedNodes}
                 onResizeNode={(id, width, height) =>
                   setNodes((prev) =>
                     prev.map((n) => (n.id === id ? { ...n, width, height } : n))
