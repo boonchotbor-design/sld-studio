@@ -1,0 +1,1347 @@
+import React, { useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Maximize2,
+  Printer,
+  Download,
+  ZoomIn,
+  ZoomOut,
+  Sun,
+  Moon,
+} from 'lucide-react';
+import type {
+  CircuitCalcResult,
+  DesignAnalysisResult,
+  ProjectMeta,
+  SldEdge,
+  SldNode,
+} from '../types/electrical';
+
+interface SldCanvasProps {
+  meta: ProjectMeta;
+  nodes: SldNode[];
+  edges: SldEdge[];
+  analysis: DesignAnalysisResult;
+  selectedNodeId: string | null;
+  selectedEdgeId: string | null;
+  connectSourceId: string | null;
+  isConnectMode: boolean;
+  onSelectNode: (id: string | null) => void;
+  onSelectEdge: (id: string | null) => void;
+  onMoveNode: (id: string, x: number, y: number) => void;
+  onResizeNode: (id: string, width: number, height: number) => void;
+  onUpdateEdgeRoute: (
+    id: string,
+    patch: { midOffsetY?: number; fromOffsetX?: number; toOffsetX?: number; cbPosRatio?: number }
+  ) => void;
+  onConnectNodes: (fromId: string, toId: string) => void;
+  svgRef?: React.RefObject<SVGSVGElement | null>;
+}
+
+export const SldCanvas: React.FC<SldCanvasProps> = ({
+  meta,
+  nodes,
+  edges,
+  analysis,
+  selectedNodeId,
+  selectedEdgeId,
+  connectSourceId,
+  isConnectMode,
+  onSelectNode,
+  onSelectEdge,
+  onMoveNode,
+  onResizeNode,
+  onUpdateEdgeRoute,
+  onConnectNodes,
+  svgRef: externalSvgRef,
+}) => {
+  const internalSvgRef = useRef<SVGSVGElement | null>(null);
+  const svgRef = externalSvgRef ?? internalSvgRef;
+
+  const [zoom, setZoom] = useState(0.76);
+  const [pan, setPan] = useState({ x: 16, y: 12 });
+  const [cadWhite, setCadWhite] = useState(true);
+  const [draggingNode, setDraggingNode] = useState<{
+    id: string;
+    offsetX: number;
+    offsetY: number;
+  } | null>(null);
+  const [resizingNode, setResizingNode] = useState<{
+    id: string;
+    mode: 'se' | 'e' | 's';
+    startX: number;
+    startY: number;
+    origW: number;
+    origH: number;
+  } | null>(null);
+  const [draggingEdge, setDraggingEdge] = useState<{
+    id: string;
+    mode: 'mid' | 'fromX' | 'toX' | 'cb';
+    startX: number;
+    startY: number;
+    origVal: number;
+    y1: number;
+    y2: number;
+    midY: number;
+    fromBoxCenter: number;
+    toBoxCenter: number;
+  } | null>(null);
+  const [isPanning, setIsPanning] = useState<{
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
+
+  const circuitMap = new Map<string, CircuitCalcResult>(
+    analysis.circuits.map((c) => [c.edgeId, c])
+  );
+  const nodeMap = new Map<string, SldNode>(nodes.map((n) => [n.id, n]));
+
+  // Theme tokens: AIS CAD White vs Dark Studio
+  const th = cadWhite
+    ? {
+        bg: '#ffffff',
+        grid: '#e2e8f0',
+        border: '#0f172a',
+        boxBg: '#ffffff',
+        textMain: '#0f172a',
+        textSub: '#334155',
+        wire: '#0f172a',
+        bus: '#0f172a',
+        edpBus: '#b45309',
+        tieWire: '#b91c1c',
+        accent: '#0284c7',
+        fail: '#dc2626',
+        ok: '#15803d',
+      }
+    : {
+        bg: '#0b1120',
+        grid: '#1e293b',
+        border: '#475569',
+        boxBg: '#0f172a',
+        textMain: '#f8fafc',
+        textSub: '#94a3b8',
+        wire: '#cbd5e1',
+        bus: '#facc15',
+        edpBus: '#f97316',
+        tieWire: '#f59e0b',
+        accent: '#38bdf8',
+        fail: '#ef4444',
+        ok: '#10b981',
+      };
+
+  const toCanvasCoords = (clientX: number, clientY: number) => {
+    const svg = svgRef.current;
+    if (!svg) return { x: 0, y: 0 };
+    const rect = svg.getBoundingClientRect();
+    return {
+      x: (clientX - rect.left - pan.x) / zoom,
+      y: (clientY - rect.top - pan.y) / zoom,
+    };
+  };
+
+  const handleMouseDownCanvas = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (e.target === svgRef.current || (e.target as SVGElement).dataset.bg === 'true') {
+      onSelectNode(null);
+      onSelectEdge(null);
+      setIsPanning({
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: pan.x,
+        origY: pan.y,
+      });
+    }
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (resizingNode) {
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      const dx = pt.x - resizingNode.startX;
+      const dy = pt.y - resizingNode.startY;
+      const nextW =
+        resizingNode.mode === 's'
+          ? resizingNode.origW
+          : Math.max(110, Math.round((resizingNode.origW + dx) / 10) * 10);
+      const nextH =
+        resizingNode.mode === 'e'
+          ? resizingNode.origH
+          : Math.max(48, Math.round((resizingNode.origH + dy) / 10) * 10);
+      onResizeNode(resizingNode.id, nextW, nextH);
+    } else if (draggingEdge) {
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      if (draggingEdge.mode === 'mid') {
+        const dy = pt.y - draggingEdge.startY;
+        const snapped = Math.round((draggingEdge.origVal + dy) / 10) * 10;
+        onUpdateEdgeRoute(draggingEdge.id, { midOffsetY: snapped });
+      } else if (draggingEdge.mode === 'fromX') {
+        const dx = pt.x - draggingEdge.startX;
+        const snapped = Math.round((draggingEdge.origVal + dx) / 5) * 5;
+        onUpdateEdgeRoute(draggingEdge.id, { fromOffsetX: snapped });
+      } else if (draggingEdge.mode === 'toX') {
+        const dx = pt.x - draggingEdge.startX;
+        const snapped = Math.round((draggingEdge.origVal + dx) / 5) * 5;
+        onUpdateEdgeRoute(draggingEdge.id, { toOffsetX: snapped });
+      } else {
+        const span = draggingEdge.y2 - draggingEdge.midY;
+        const ratio =
+          Math.abs(span) > 15
+            ? Math.max(0.15, Math.min(0.85, (pt.y - draggingEdge.midY) / span))
+            : 0.45;
+        onUpdateEdgeRoute(draggingEdge.id, { cbPosRatio: Number(ratio.toFixed(2)) });
+      }
+    } else if (draggingNode) {
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      const snappedX = Math.round((pt.x - draggingNode.offsetX) / 10) * 10;
+      const snappedY = Math.round((pt.y - draggingNode.offsetY) / 10) * 10;
+      onMoveNode(draggingNode.id, snappedX, snappedY);
+    } else if (isPanning) {
+      setPan({
+        x: isPanning.origX + (e.clientX - isPanning.startX),
+        y: isPanning.origY + (e.clientY - isPanning.startY),
+      });
+    }
+  };
+
+  const handleMouseUp = () => {
+    setDraggingNode(null);
+    setResizingNode(null);
+    setDraggingEdge(null);
+    setIsPanning(null);
+  };
+
+  const handleExportSvg = () => {
+    if (!svgRef.current) return;
+    const serializer = new XMLSerializer();
+    const source = serializer.serializeToString(svgRef.current);
+    const blob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `SLD-${meta.docNo}.svg`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  /**
+   * Authentic AIS / SNB Consultant Electrical Symbols
+   */
+  const renderNodeSymbol = (n: SldNode) => {
+    const cx = n.width / 2;
+    const stroke = th.wire;
+
+    if (n.type === 'utility_hv') {
+      // PEA Overhead + Drop-out Fuse + Lightning Arrester + PEA Meter
+      return (
+        <g transform={`translate(${cx}, 18)`}>
+          {/* Incoming line + Arrow */}
+          <line x1={-45} y1={-6} x2={45} y2={-6} stroke={stroke} strokeWidth={1.6} />
+          <circle cx={-26} cy={-6} r={5} fill={th.boxBg} stroke={stroke} strokeWidth={1.2} />
+          <text x={-26} y={-3} textAnchor="middle" fill={stroke} fontSize={7} fontWeight="bold">
+            M
+          </text>
+          {/* Drop-out fuse cutout */}
+          <line x1={0} y1={-6} x2={8} y2={8} stroke={stroke} strokeWidth={1.6} />
+          <rect x={1} y={-2} width={5} height={8} transform="rotate(-25 3 2)" fill={th.boxBg} stroke={stroke} strokeWidth={1} />
+          {/* Lightning Arrester */}
+          <line x1={22} y1={-6} x2={22} y2={8} stroke={stroke} strokeWidth={1.1} />
+          <polyline points="19,1 25,4 19,7 25,10" fill="none" stroke={stroke} strokeWidth={1} />
+          <line x1={17} y1={11} x2={27} y2={11} stroke={stroke} strokeWidth={1.1} />
+          <line x1={19} y1={14} x2={25} y2={14} stroke={stroke} strokeWidth={1.1} />
+        </g>
+      );
+    }
+
+    if (n.type === 'rmu') {
+      // SF6 Ring Main Unit (1 IN + 2 OUT LBS)
+      return (
+        <g transform={`translate(${cx}, 18)`}>
+          <line x1={-45} y1={0} x2={45} y2={0} stroke={stroke} strokeWidth={2.4} />
+          <circle cx={-25} cy={0} r={3} fill={stroke} />
+          <circle cx={0} cy={0} r={3} fill={stroke} />
+          <circle cx={25} cy={0} r={3} fill={stroke} />
+          <text x={-25} y={-6} textAnchor="middle" fill={th.textSub} fontSize={7}>LBS</text>
+          <text x={25} y={-6} textAnchor="middle" fill={th.textSub} fontSize={7}>LBS</text>
+        </g>
+      );
+    }
+
+    if (n.type === 'transformer') {
+      // AIS Oil-Immersed Transformer: Double circle + Delta/Wye + Ground + 49A/49T
+      return (
+        <g transform={`translate(${cx}, 22)`}>
+          <circle cx={0} cy={-8} r={11} fill={th.boxBg} stroke={stroke} strokeWidth={1.8} />
+          <circle cx={0} cy={7} r={11} fill="none" stroke={stroke} strokeWidth={1.8} />
+          {/* Delta top */}
+          <polygon points="0,-13 -5,-5 5,-5" fill="none" stroke={stroke} strokeWidth={1} />
+          {/* Wye bottom */}
+          <line x1={0} y1={7} x2={0} y2={12} stroke={stroke} strokeWidth={1} />
+          <line x1={0} y1={7} x2={-4} y2={3} stroke={stroke} strokeWidth={1} />
+          <line x1={0} y1={7} x2={4} y2={3} stroke={stroke} strokeWidth={1} />
+          {/* Temp relay 49A / 49T circles */}
+          <circle cx={-26} cy={-4} r={6} fill={th.boxBg} stroke={stroke} strokeWidth={1} />
+          <text x={-26} y={-1.5} textAnchor="middle" fill={stroke} fontSize={6.5}>49A</text>
+          <circle cx={-26} cy={10} r={6} fill={th.boxBg} stroke={stroke} strokeWidth={1} />
+          <text x={-26} y={12.5} textAnchor="middle" fill={stroke} fontSize={6.5}>49T</text>
+          {/* Neutral ground */}
+          <line x1={11} y1={7} x2={22} y2={7} stroke={stroke} strokeWidth={1} />
+          <line x1={22} y1={7} x2={22} y2={13} stroke={stroke} strokeWidth={1} />
+          <line x1={18} y1={13} x2={26} y2={13} stroke={stroke} strokeWidth={1} />
+          <line x1={20} y1={16} x2={24} y2={16} stroke={stroke} strokeWidth={1} />
+        </g>
+      );
+    }
+
+    if (n.type === 'generator') {
+      // Generator G + GCP enclosure
+      return (
+        <g transform={`translate(${cx}, 22)`}>
+          <circle cx={0} cy={0} r={14} fill={th.boxBg} stroke={stroke} strokeWidth={1.8} />
+          <text x={0} y={4.5} textAnchor="middle" fill={stroke} fontSize={13} fontWeight="bold">
+            G
+          </text>
+          <rect x={20} y={-10} width={22} height={18} fill={th.boxBg} stroke={stroke} strokeWidth={1} />
+          <text x={31} y={2} textAnchor="middle" fill={stroke} fontSize={7} fontWeight="bold">
+            GCP
+          </text>
+        </g>
+      );
+    }
+
+    if (n.type === 'ats' || n.type === 'mts') {
+      // AIS Dual-throw ATS / MTS.AC / MTS-UPS with ON1 / OFF / ON2 + Pilot Lamps + [R] SCADA
+      return (
+        <g transform={`translate(${cx}, 18)`}>
+          {/* Top 1 & 2 terminals + 3xE27 6A fuses */}
+          <circle cx={-20} cy={-7} r={2.8} fill={th.boxBg} stroke={stroke} strokeWidth={1.3} />
+          <circle cx={20} cy={-7} r={2.8} fill={th.boxBg} stroke={stroke} strokeWidth={1.3} />
+          <circle cx={0} cy={9} r={2.8} fill={th.boxBg} stroke={stroke} strokeWidth={1.3} />
+          <line x1={0} y1={9} x2={-18} y2={-5} stroke={stroke} strokeWidth={1.8} />
+          <text x={-32} y={-4} fill={th.textSub} fontSize={6.5} fontWeight="bold">ON1</text>
+          <text x={24} y={-4} fill={th.textSub} fontSize={6.5} fontWeight="bold">ON2</text>
+          {/* Pilot Lamps */}
+          <circle cx={-38} cy={6} r={3.5} fill={th.boxBg} stroke={stroke} strokeWidth={0.9} />
+          <line x1={-40.5} y1={3.5} x2={-35.5} y2={8.5} stroke={stroke} strokeWidth={0.8} />
+          <line x1={-35.5} y1={3.5} x2={-40.5} y2={8.5} stroke={stroke} strokeWidth={0.8} />
+          <circle cx={38} cy={6} r={3.5} fill={th.boxBg} stroke={stroke} strokeWidth={0.9} />
+          <line x1={35.5} y1={3.5} x2={40.5} y2={8.5} stroke={stroke} strokeWidth={0.8} />
+          <line x1={40.5} y1={3.5} x2={35.5} y2={8.5} stroke={stroke} strokeWidth={0.8} />
+          {/* Relay [R] SCADA */}
+          <rect x={22} y={5} width={11} height={8} fill={th.boxBg} stroke={stroke} strokeWidth={0.9} />
+          <text x={27.5} y={11} textAnchor="middle" fill={stroke} fontSize={6} fontWeight="bold">R</text>
+        </g>
+      );
+    }
+
+    if (n.type === 'ups') {
+      // Authentic AIS UPS: Battery Rack #1/#2 + AC/DC Rectifier + DC/AC Inverter + Static Switch
+      return (
+        <g transform={`translate(${cx - 46}, 8)`}>
+          {/* Battery symbol on left */}
+          <line x1={-12} y1={6} x2={-4} y2={6} stroke={stroke} strokeWidth={1.6} />
+          <line x1={-10} y1={10} x2={-6} y2={10} stroke={stroke} strokeWidth={1.6} />
+          <line x1={-12} y1={14} x2={-4} y2={14} stroke={stroke} strokeWidth={1.6} />
+          <line x1={-8} y1={14} x2={-8} y2={20} stroke={stroke} strokeWidth={1} />
+          <text x={-16} y={25} fill={th.textSub} fontSize={5.5}>BATT</text>
+          {/* Rectifier AC/DC */}
+          <rect x={2} y={0} width={30} height={20} fill={th.boxBg} stroke={stroke} strokeWidth={1.3} />
+          <line x1={2} y1={20} x2={32} y2={0} stroke={stroke} strokeWidth={1} />
+          <text x={8} y={9} fill={stroke} fontSize={6.5} fontWeight="bold">AC</text>
+          <text x={19} y={17} fill={stroke} fontSize={6.5} fontWeight="bold">DC</text>
+          {/* Inverter DC/AC */}
+          <rect x={38} y={0} width={30} height={20} fill={th.boxBg} stroke={stroke} strokeWidth={1.3} />
+          <line x1={38} y1={20} x2={68} y2={0} stroke={stroke} strokeWidth={1} />
+          <text x={44} y={9} fill={stroke} fontSize={6.5} fontWeight="bold">DC</text>
+          <text x={55} y={17} fill={stroke} fontSize={6.5} fontWeight="bold">AC</text>
+          <line x1={32} y1={10} x2={38} y2={10} stroke={stroke} strokeWidth={1.3} />
+          {/* Static Switch */}
+          <rect x={74} y={2} width={18} height={16} fill={th.boxBg} stroke={stroke} strokeWidth={1.1} />
+          <text x={83} y={12} textAnchor="middle" fill={stroke} fontSize={6} fontWeight="bold">SS</text>
+        </g>
+      );
+    }
+
+    if (n.type === 'gcp') {
+      // Generator Control Panel + Fuel Day Tank + Ultra Sonic Sensor [US]
+      return (
+        <g transform={`translate(${cx}, 18)`}>
+          <rect x={-48} y={-10} width={34} height={18} fill={th.boxBg} stroke={stroke} strokeWidth={1.2} />
+          <text x={-31} y={1.5} textAnchor="middle" fill={stroke} fontSize={7} fontWeight="bold">GCP</text>
+          <rect x={-6} y={-10} width={32} height={18} fill={th.boxBg} stroke={stroke} strokeWidth={1.2} />
+          <text x={10} y={1.5} textAnchor="middle" fill={stroke} fontSize={6.5}>TANK</text>
+          <rect x={32} y={-8} width={16} height={14} fill={th.boxBg} stroke={stroke} strokeWidth={1.1} />
+          <text x={40} y={1.5} textAnchor="middle" fill={stroke} fontSize={6.5} fontWeight="bold">US</text>
+        </g>
+      );
+    }
+
+    if (n.type === 'surge_arrester') {
+      // AIS Surge Voltage / Lightning Current Arrester (SA / LA)
+      const isLa = n.props.arresterType === 'LA' || n.props.arresterType === 'LA+SA';
+      return (
+        <g transform={`translate(${cx}, 18)`}>
+          <rect x={-16} y={-9} width={16} height={14} fill={th.boxBg} stroke={stroke} strokeWidth={1.3} />
+          <line x1={-16} y1={5} x2={0} y2={-9} stroke={stroke} strokeWidth={1.2} />
+          {isLa && (
+            <g transform="translate(6, -9)">
+              <rect x={0} y={0} width={16} height={14} fill={th.boxBg} stroke={stroke} strokeWidth={1.3} />
+              <line x1={3} y1={7} x2={13} y2={7} stroke={stroke} strokeWidth={1.1} />
+              <polyline points="6,4 3,7 6,10" fill="none" stroke={stroke} strokeWidth={1} />
+              <polyline points="10,4 13,7 10,10" fill="none" stroke={stroke} strokeWidth={1} />
+            </g>
+          )}
+          <circle cx={-26} cy={-2} r={6} fill={th.boxBg} stroke={stroke} strokeWidth={1} />
+          <text x={-26} y={0.5} textAnchor="middle" fill={stroke} fontSize={6.5} fontWeight="bold">
+            {isLa ? '1' : '3'}
+          </text>
+          {/* PE Ground */}
+          <line x1={0} y1={5} x2={0} y2={11} stroke={stroke} strokeWidth={1.1} />
+          <line x1={-6} y1={11} x2={6} y2={11} stroke={stroke} strokeWidth={1.2} />
+          <line x1={-4} y1={14} x2={4} y2={14} stroke={stroke} strokeWidth={1.2} />
+        </g>
+      );
+    }
+
+    if (n.type === 'hrc_fuse') {
+      return (
+        <g transform={`translate(${cx}, 17)`}>
+          <rect x={-16} y={-6} width={32} height={12} fill={th.boxBg} stroke={stroke} strokeWidth={1.3} />
+          <line x1={-24} y1={0} x2={24} y2={0} stroke={stroke} strokeWidth={1.3} />
+        </g>
+      );
+    }
+
+    if (n.type === 'digital_meter') {
+      return (
+        <g transform={`translate(${cx}, 18)`}>
+          <rect x={-22} y={-9} width={28} height={16} fill={th.boxBg} stroke={stroke} strokeWidth={1.2} />
+          <text x={-8} y={1.5} textAnchor="middle" fill={stroke} fontSize={7.5} fontWeight="bold">DPM</text>
+          {/* Pilot Lamps R Y B */}
+          {[0, 1, 2].map((i) => (
+            <g key={i} transform={`translate(${14 + i * 9}, -1)`}>
+              <circle cx={0} cy={0} r={3.2} fill={th.boxBg} stroke={stroke} strokeWidth={0.9} />
+              <line x1={-2.2} y1={-2.2} x2={2.2} y2={2.2} stroke={stroke} strokeWidth={0.8} />
+              <line x1={2.2} y1={-2.2} x2={-2.2} y2={2.2} stroke={stroke} strokeWidth={0.8} />
+            </g>
+          ))}
+        </g>
+      );
+    }
+
+    if (n.type === 'ground_rod') {
+      return (
+        <g transform={`translate(${cx}, 16)`}>
+          <rect x={-28} y={-8} width={14} height={14} fill={th.boxBg} stroke={stroke} strokeWidth={1.1} />
+          <text x={-21} y={1.5} textAnchor="middle" fill={stroke} fontSize={7.5} fontWeight="bold">T</text>
+          <line x1={-14} y1={0} x2={16} y2={0} stroke={stroke} strokeWidth={1.3} />
+          <line x1={16} y1={-4} x2={16} y2={10} stroke={stroke} strokeWidth={2} />
+          <line x1={8} y1={10} x2={24} y2={10} stroke={stroke} strokeWidth={1.4} />
+          <line x1={11} y1={13} x2={21} y2={13} stroke={stroke} strokeWidth={1.2} />
+        </g>
+      );
+    }
+
+    if (n.type === 'cap_bank') {
+      // Capacitor + 6% Detuned Reactor
+      return (
+        <g transform={`translate(${cx}, 18)`}>
+          <line x1={-12} y1={-4} x2={12} y2={-4} stroke={stroke} strokeWidth={2.2} />
+          <line x1={-12} y1={3} x2={12} y2={3} stroke={stroke} strokeWidth={2.2} />
+          <path d="M -8 9 Q -4 5 0 9 Q 4 5 8 9" fill="none" stroke={stroke} strokeWidth={1.3} />
+        </g>
+      );
+    }
+
+    if (['mdb', 'edp', 'db', 'i_ups', 'o_ups'].includes(n.type)) {
+      const busColor = n.type === 'edp' ? th.edpBus : th.bus;
+      const mainCbs = n.props.mainCbs ?? (n.props.mainCb ? [n.props.mainCb] : []);
+      const branches = n.props.branches ?? [];
+      const isLoadCenter = n.props.busLayout === 'loadcenter';
+      const busY = mainCbs.length > 0 ? 38 : 14;
+      const meterText = n.type === 'i_ups' ? 'DPM' : n.type === 'o_ups' ? 'kWh' : 'DM';
+
+      if (isLoadCenter) {
+        const rows = Math.max(1, Math.ceil(branches.length / 2));
+        const busTopY = mainCbs.length > 0 ? 42 : 16;
+        const busBottomY = Math.min(n.height - 34, busTopY + rows * 28 + 10);
+        return (
+          <g>
+            {/* Cabinet dashed border inside */}
+            <rect
+              x={4}
+              y={4}
+              width={n.width - 8}
+              height={n.height - 8}
+              fill="none"
+              stroke={th.textSub}
+              strokeWidth={0.8}
+              strokeDasharray="4 2"
+            />
+            {/* Main Circuit Breakers at Top */}
+            {mainCbs.map((m, idx) => {
+              const mSpacing = (n.width - 24) / Math.max(1, mainCbs.length);
+              const mx = 12 + mSpacing * idx + mSpacing / 2;
+              return (
+                <g key={m.id} transform={`translate(${mx}, 20)`}>
+                  <line x1={0} y1={-16} x2={0} y2={22} stroke={stroke} strokeWidth={1.5} />
+                  <rect x={-6} y={-6} width={12} height={12} fill={th.boxBg} stroke={stroke} strokeWidth={1.2} />
+                  <line x1={-3} y1={-3} x2={3} y2={3} stroke={stroke} strokeWidth={1.1} />
+                  <line x1={3} y1={-3} x2={-3} y2={3} stroke={stroke} strokeWidth={1.1} />
+                  <text x={9} y={-1} fill={th.textSub} fontSize={5.8} fontWeight="bold">
+                    {m.targetLabel.slice(0, 10)}
+                  </text>
+                  <text x={9} y={6.5} fill={th.textMain} fontSize={6} fontWeight="bold">
+                    {m.type} {m.ratingA}A {m.poles}P
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* Vertical Center Busbar (Load Center Style) */}
+            <line
+              x1={cx}
+              y1={busTopY}
+              x2={cx}
+              y2={busBottomY}
+              stroke={busColor}
+              strokeWidth={4}
+            />
+
+            {/* Digital Meter & IG indicator at top corners */}
+            <rect x={n.width - 32} y={10} width={22} height={11} fill={th.boxBg} stroke={stroke} strokeWidth={0.9} />
+            <text x={n.width - 21} y={18} textAnchor="middle" fill={stroke} fontSize={6} fontWeight="bold">
+              {meterText}
+            </text>
+            {n.props.isolatedGround && (
+              <text x={12} y={18} fill={th.accent} fontSize={6.5} fontWeight="bold">
+                IG ≤1Ω
+              </text>
+            )}
+
+            {/* Left & Right Branch Circuit Breakers */}
+            {branches.map((br, idx) => {
+              const isLeft = idx % 2 === 0;
+              const row = Math.floor(idx / 2);
+              const ry = busTopY + 18 + row * 28;
+              const dir = isLeft ? -1 : 1;
+              const armLen = Math.min(48, (n.width / 2) - 62);
+              const cbOffset = dir * Math.max(24, armLen * 0.55);
+              const endOffset = dir * Math.max(46, armLen);
+
+              return (
+                <g key={br.id} transform={`translate(${cx}, ${ry})`}>
+                  <line x1={0} y1={0} x2={endOffset} y2={0} stroke={stroke} strokeWidth={1.3} />
+                  {br.status === 'SPACE' ? (
+                    <circle cx={cbOffset} cy={0} r={3.5} fill={th.boxBg} stroke={stroke} strokeWidth={1} />
+                  ) : (
+                    <g transform={`translate(${cbOffset}, 0)`}>
+                      <rect x={-5} y={-5} width={10} height={10} fill={th.boxBg} stroke={stroke} strokeWidth={1.1} />
+                      <line x1={-2.5} y1={-2.5} x2={2.5} y2={2.5} stroke={stroke} strokeWidth={1} />
+                      <line x1={2.5} y1={-2.5} x2={-2.5} y2={2.5} stroke={stroke} strokeWidth={1} />
+                      <text x={0} y={-8} textAnchor="middle" fill={th.textMain} fontSize={5.8} fontWeight="bold">
+                        {br.circuitNo}. {br.ratingA}A
+                      </text>
+                    </g>
+                  )}
+                  {/* Outer label */}
+                  <text
+                    x={endOffset + dir * 5}
+                    y={3}
+                    textAnchor={isLeft ? 'end' : 'start'}
+                    fill={th.textSub}
+                    fontSize={6.5}
+                    fontWeight="600"
+                  >
+                    {br.targetLabel.slice(0, 13)}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+        );
+      }
+
+      return (
+        <g>
+          {/* Cabinet dashed border inside */}
+          <rect
+            x={4}
+            y={4}
+            width={n.width - 8}
+            height={n.height - 8}
+            fill="none"
+            stroke={th.textSub}
+            strokeWidth={0.8}
+            strokeDasharray="4 2"
+          />
+          {/* Multiple Internal Main Circuit Breakers */}
+          {mainCbs.length > 0 &&
+            mainCbs.map((m, idx) => {
+              const mSpacing = (n.width - 24) / Math.max(1, mainCbs.length);
+              const mx = 12 + mSpacing * idx + mSpacing / 2;
+              return (
+                <g key={m.id} transform={`translate(${mx}, 19)`}>
+                  <line x1={0} y1={-15} x2={0} y2={19} stroke={stroke} strokeWidth={1.3} />
+                  <rect x={-6} y={-6} width={12} height={12} fill={th.boxBg} stroke={stroke} strokeWidth={1.2} />
+                  <line x1={-3} y1={-3} x2={3} y2={3} stroke={stroke} strokeWidth={1.1} />
+                  <line x1={3} y1={-3} x2={-3} y2={3} stroke={stroke} strokeWidth={1.1} />
+                  <text x={9} y={-1} fill={th.textSub} fontSize={5.8} fontWeight="bold">
+                    {m.targetLabel.slice(0, 10)}
+                  </text>
+                  <text x={9} y={6.5} fill={th.textMain} fontSize={6} fontWeight="bold">
+                    {m.type} {m.ratingA}A {m.poles}P
+                  </text>
+                </g>
+              );
+            })}
+
+          {/* Heavy Busbar */}
+          <line
+            x1={10}
+            y1={busY}
+            x2={n.width - 10}
+            y2={busY}
+            stroke={busColor}
+            strokeWidth={4}
+          />
+          {/* Digital Meter indicator */}
+          <rect x={n.width - 32} y={busY + 5} width={22} height={11} fill={th.boxBg} stroke={stroke} strokeWidth={0.9} />
+          <text x={n.width - 21} y={busY + 13} textAnchor="middle" fill={stroke} fontSize={6} fontWeight="bold">
+            {meterText}
+          </text>
+          {(n.type === 'i_ups' || n.type === 'o_ups') &&
+            [0, 1, 2].map((i) => (
+              <g key={i} transform={`translate(${16 + i * 10}, ${busY + 10})`}>
+                <circle cx={0} cy={0} r={3} fill={th.boxBg} stroke={stroke} strokeWidth={0.8} />
+                <line x1={-2} y1={-2} x2={2} y2={2} stroke={stroke} strokeWidth={0.7} />
+                <line x1={2} y1={-2} x2={-2} y2={2} stroke={stroke} strokeWidth={0.7} />
+              </g>
+            ))}
+          {n.props.isolatedGround && n.type !== 'i_ups' && n.type !== 'o_ups' && (
+            <text x={14} y={busY + 13} fill={th.accent} fontSize={6.5} fontWeight="bold">
+              IG ≤1Ω
+            </text>
+          )}
+
+          {/* Internal Branch Circuit Breakers */}
+          {branches.length > 0 && (
+            <g transform={`translate(0, ${busY})`}>
+              {branches.map((br, idx) => {
+                const spacing = (n.width - 28) / Math.max(1, branches.length);
+                const bx = 14 + spacing * idx + spacing / 2;
+                return (
+                  <g key={br.id} transform={`translate(${bx}, 0)`}>
+                    <text x={0} y={-5} textAnchor="middle" fill={th.textSub} fontSize={6.5}>
+                      {br.circuitNo}
+                    </text>
+                    <line x1={0} y1={0} x2={0} y2={36} stroke={stroke} strokeWidth={1} />
+                    {br.status === 'SPACE' ? (
+                      <circle cx={0} cy={16} r={3} fill={th.boxBg} stroke={stroke} strokeWidth={1} />
+                    ) : (
+                      <g transform="translate(0, 16)">
+                        <rect x={-5} y={-5} width={10} height={10} fill={th.boxBg} stroke={stroke} strokeWidth={1.1} />
+                        <line x1={-2.5} y1={-2.5} x2={2.5} y2={2.5} stroke={stroke} strokeWidth={1} />
+                        <line x1={2.5} y1={-2.5} x2={-2.5} y2={2.5} stroke={stroke} strokeWidth={1} />
+                        <text x={7} y={1} fill={th.textMain} fontSize={5.5} fontWeight="bold">
+                          {br.ratingA}A
+                        </text>
+                      </g>
+                    )}
+                    {/* Feeder arrow triangle */}
+                    <polygon points="0,42 -3.5,36 3.5,36" fill="none" stroke={stroke} strokeWidth={0.9} />
+                    <text x={0} y={51} textAnchor="middle" fill={th.textSub} fontSize={5.5}>
+                      {br.targetLabel.slice(0, 10)}
+                    </text>
+                  </g>
+                );
+              })}
+            </g>
+          )}
+        </g>
+      );
+    }
+
+    if (n.type === 'load') {
+      const kind = n.props.loadKind ?? 'general';
+      const badge =
+        kind === 'motor_pump'
+          ? 'M'
+          : kind === 'ac' || kind === 'pac_hvac'
+          ? 'PAC'
+          : kind === 'ev_charger'
+          ? 'EV'
+          : kind === 'water_heater'
+          ? 'WH'
+          : kind === 'ups_load'
+          ? 'PDU'
+          : 'L';
+      return (
+        <g transform={`translate(${cx}, 17)`}>
+          <circle cx={0} cy={0} r={11} fill={th.boxBg} stroke={stroke} strokeWidth={1.4} />
+          <text x={0} y={3.5} textAnchor="middle" fill={stroke} fontSize={8} fontWeight="bold">
+            {badge}
+          </text>
+        </g>
+      );
+    }
+    return null;
+  };
+
+  return (
+    <div
+      className="relative w-full h-full overflow-hidden select-none"
+      style={{ backgroundColor: th.bg }}
+    >
+      {/* Canvas Floating Controls */}
+      <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5 bg-slate-900/95 border border-slate-700/80 rounded-lg px-2 py-1.5 shadow-lg backdrop-blur">
+        <button
+          onClick={() => setCadWhite((v) => !v)}
+          className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-amber-300 hover:bg-slate-800 rounded"
+          title="สลับโหมดสีแบบ CAD ขาว (AIS) / Dark Studio"
+        >
+          {cadWhite ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
+          {cadWhite ? 'Dark' : 'CAD ขาว'}
+        </button>
+        <div className="w-px h-4 bg-slate-700 mx-0.5" />
+        <button
+          onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.1).toFixed(2))))}
+          className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded"
+          title="Zoom Out"
+        >
+          <ZoomOut className="w-4 h-4" />
+        </button>
+        <span className="text-xs font-mono text-slate-300 w-11 text-center">
+          {Math.round(zoom * 100)}%
+        </span>
+        <button
+          onClick={() => setZoom((z) => Math.min(1.8, Number((z + 0.1).toFixed(2))))}
+          className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded"
+          title="Zoom In"
+        >
+          <ZoomIn className="w-4 h-4" />
+        </button>
+        <button
+          onClick={() => {
+            setZoom(0.76);
+            setPan({ x: 16, y: 12 });
+          }}
+          className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded"
+          title="Fit View"
+        >
+          <Maximize2 className="w-4 h-4" />
+        </button>
+        <div className="w-px h-4 bg-slate-700 mx-0.5" />
+        <button
+          onClick={handleExportSvg}
+          className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-sky-300 hover:bg-sky-950/60 rounded"
+          title="Export SLD as SVG"
+        >
+          <Download className="w-3.5 h-3.5" />
+          SVG
+        </button>
+        <button
+          onClick={() => window.print()}
+          className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-950/60 rounded"
+          title="พิมพ์แบบ SLD (PDF A3/A4)"
+        >
+          <Printer className="w-3.5 h-3.5" />
+          Print PDF
+        </button>
+      </div>
+
+      {isConnectMode && (
+        <div className="absolute top-3 left-3 z-20 bg-amber-600 text-white text-xs px-3 py-1.5 rounded-lg shadow">
+          {connectSourceId
+            ? `โหมดเดินสาย: คลิกที่อุปกรณ์ปลายทางเพื่อเชื่อมจาก "${nodeMap.get(connectSourceId)?.label}"`
+            : 'โหมดเดินสาย: คลิกที่อุปกรณ์ต้นทาง (เช่น TR, MDP, EDP, DB)'}
+        </div>
+      )}
+
+      <svg
+        ref={svgRef}
+        className="w-full h-full cursor-grab active:cursor-grabbing"
+        onMouseDown={handleMouseDownCanvas}
+        onMouseMove={handleMouseMove}
+        onMouseUp={handleMouseUp}
+        onMouseLeave={handleMouseUp}
+      >
+        <defs>
+          <pattern id="sld-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+            <path d="M 20 0 L 0 0 0 20" fill="none" stroke={th.grid} strokeWidth="0.6" />
+          </pattern>
+        </defs>
+
+        <rect data-bg="true" width="100%" height="100%" fill="url(#sld-grid)" />
+
+        <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
+          {/* Main Outer Drawing Frame (AIS / SNB Landscape Sheet) */}
+          <rect
+            data-bg="true"
+            x={0}
+            y={0}
+            width={1420}
+            height={1060}
+            fill="none"
+            stroke={th.border}
+            strokeWidth={2}
+          />
+
+          {/* Edges (Feeders & Circuits) */}
+          {edges.map((edge) => {
+            const from = nodeMap.get(edge.fromId);
+            const to = nodeMap.get(edge.toId);
+            if (!from || !to) return null;
+
+            const isTie = edge.cb.normalState === 'NO' && from.type === to.type;
+
+            // Auto-separate parallel edges between the same nodes & align to Main CBs if present
+            const samePairEdges = edges.filter(
+              (e) => e.fromId === edge.fromId && e.toId === edge.toId
+            );
+            const pairIdx = samePairEdges.findIndex((e) => e.id === edge.id);
+            const autoSpread =
+              samePairEdges.length > 1
+                ? (pairIdx - (samePairEdges.length - 1) / 2) * 56
+                : 0;
+
+            const toMains = to.props.mainCbs ?? (to.props.mainCb ? [to.props.mainCb] : []);
+            let autoToOffset = autoSpread;
+            if (toMains.length > 1 && samePairEdges.length > 1) {
+              const mIdx = Math.min(pairIdx, toMains.length - 1);
+              const mSpacing = (to.width - 24) / Math.max(1, toMains.length);
+              const mx = 12 + mSpacing * mIdx + mSpacing / 2;
+              autoToOffset = mx - to.width / 2;
+            }
+
+            const fromOffX = edge.fromOffsetX ?? autoSpread;
+            const toOffX = edge.toOffsetX ?? autoToOffset;
+
+            const x1 = isTie ? from.x + from.width : from.x + from.width / 2 + fromOffX;
+            const y1 = isTie ? from.y + from.height / 2 : from.y + from.height;
+            const x2 = isTie ? to.x : to.x + to.width / 2 + toOffX;
+            const y2 = isTie ? to.y + to.height / 2 : to.y;
+
+            const baseMidY =
+              y2 >= y1 + 30 ? (y1 + y2) / 2 : Math.max(y1, y2) + 28;
+            const midY = baseMidY + (edge.midOffsetY ?? 0);
+            const pathD = isTie
+              ? `M ${x1} ${y1} L ${x2} ${y2}`
+              : `M ${x1} ${y1} L ${x1} ${midY} L ${x2} ${midY} L ${x2} ${y2}`;
+
+            const calc = circuitMap.get(edge.id);
+            const isSelected = selectedEdgeId === edge.id;
+            const isFail = calc && !calc.checks.overallOk;
+            const strokeColor = isSelected
+              ? th.accent
+              : isFail
+              ? th.fail
+              : edge.cb.normalState === 'NO'
+              ? th.tieWire
+              : th.wire;
+
+            const cbX = isTie ? (x1 + x2) / 2 : x2;
+            const ratio = edge.cbPosRatio ?? 0.42;
+            const cbY = isTie
+              ? y1
+              : y2 >= midY + 24
+              ? midY + (y2 - midY) * ratio
+              : midY - (midY - y2) * ratio;
+            const isDrawoutAcb = edge.cb.type === 'ACB';
+
+            return (
+              <g
+                key={edge.id}
+                className="cursor-pointer"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectEdge(edge.id);
+                  onSelectNode(null);
+                }}
+              >
+                <path d={pathD} fill="none" stroke="transparent" strokeWidth={14} />
+                <path
+                  d={pathD}
+                  fill="none"
+                  stroke={strokeColor}
+                  strokeWidth={isSelected ? 2.4 : 1.5}
+                  strokeDasharray={edge.cb.normalState === 'NO' ? '6 4' : undefined}
+                />
+
+                {/* Draggable Wire Handles when edge is selected */}
+                {isSelected && !isTie && (
+                  <g>
+                    {/* Top X-anchor handle (align with Branch CB) */}
+                    <circle
+                      cx={x1}
+                      cy={y1}
+                      r={5.5}
+                      fill={th.accent}
+                      stroke="#fff"
+                      strokeWidth={1.2}
+                      className="cursor-ew-resize"
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        const pt = toCanvasCoords(e.clientX, e.clientY);
+                        setDraggingEdge({
+                          id: edge.id,
+                          mode: 'fromX',
+                          startX: pt.x,
+                          startY: pt.y,
+                          origVal: fromOffX,
+                          y1,
+                          y2,
+                          midY,
+                          fromBoxCenter: from.x + from.width / 2,
+                          toBoxCenter: to.x + to.width / 2,
+                        });
+                      }}
+                    />
+
+                    {/* Mid Y-bend handle */}
+                    <g
+                      transform={`translate(${(x1 + x2) / 2}, ${midY})`}
+                      className="cursor-ns-resize"
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        const pt = toCanvasCoords(e.clientX, e.clientY);
+                        setDraggingEdge({
+                          id: edge.id,
+                          mode: 'mid',
+                          startX: pt.x,
+                          startY: pt.y,
+                          origVal: edge.midOffsetY ?? 0,
+                          y1,
+                          y2,
+                          midY,
+                          fromBoxCenter: from.x + from.width / 2,
+                          toBoxCenter: to.x + to.width / 2,
+                        });
+                      }}
+                    >
+                      <rect x={-14} y={-6} width={28} height={12} rx={6} fill={th.accent} stroke="#fff" strokeWidth={1.2} />
+                      <line x1={-6} y1={-1.5} x2={6} y2={-1.5} stroke="#fff" strokeWidth={1.2} />
+                      <line x1={-6} y1={1.5} x2={6} y2={1.5} stroke="#fff" strokeWidth={1.2} />
+                    </g>
+
+                    {/* Bottom X-anchor handle (align with Main CB) */}
+                    <circle
+                      cx={x2}
+                      cy={y2}
+                      r={5.5}
+                      fill={th.accent}
+                      stroke="#fff"
+                      strokeWidth={1.2}
+                      className="cursor-ew-resize"
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        const pt = toCanvasCoords(e.clientX, e.clientY);
+                        setDraggingEdge({
+                          id: edge.id,
+                          mode: 'toX',
+                          startX: pt.x,
+                          startY: pt.y,
+                          origVal: toOffX,
+                          y1,
+                          y2,
+                          midY,
+                          fromBoxCenter: from.x + from.width / 2,
+                          toBoxCenter: to.x + to.width / 2,
+                        });
+                      }}
+                    />
+                  </g>
+                )}
+
+                {/* Authentic AIS Draw-out ACB / MCCB / LBS Symbol (draggable vertically along leg) */}
+                <g
+                  transform={`translate(${cbX}, ${cbY})`}
+                  className={isSelected && !isTie ? 'cursor-ns-resize' : 'cursor-pointer'}
+                  onMouseDown={(e) => {
+                    if (!isSelected || isTie) return;
+                    e.stopPropagation();
+                    const pt = toCanvasCoords(e.clientX, e.clientY);
+                    setDraggingEdge({
+                      id: edge.id,
+                      mode: 'cb',
+                      startX: pt.x,
+                      startY: pt.y,
+                      origVal: ratio,
+                      y1,
+                      y2,
+                      midY,
+                      fromBoxCenter: from.x + from.width / 2,
+                      toBoxCenter: to.x + to.width / 2,
+                    });
+                  }}
+                >
+                  {isDrawoutAcb && (
+                    <>
+                      {/* Draw-out cradle arrows */}
+                      <polyline points="-12,-10 -9,-13 -6,-10" fill="none" stroke={strokeColor} strokeWidth={1.1} />
+                      <polyline points="6,-10 9,-13 12,-10" fill="none" stroke={strokeColor} strokeWidth={1.1} />
+                      <polyline points="-12,10 -9,13 -6,10" fill="none" stroke={strokeColor} strokeWidth={1.1} />
+                      <polyline points="6,10 9,13 12,10" fill="none" stroke={strokeColor} strokeWidth={1.1} />
+                    </>
+                  )}
+                  <rect
+                    x={-8}
+                    y={-8}
+                    width={16}
+                    height={16}
+                    fill={th.boxBg}
+                    stroke={strokeColor}
+                    strokeWidth={1.5}
+                  />
+                  <line x1={-4} y1={-4} x2={4} y2={4} stroke={strokeColor} strokeWidth={1.4} />
+                  <line x1={4} y1={-4} x2={-4} y2={4} stroke={strokeColor} strokeWidth={1.4} />
+                  {/* CB-ST auxiliary contact tag */}
+                  <rect x={-22} y={-5} width={12} height={10} fill={th.boxBg} stroke={strokeColor} strokeWidth={0.8} />
+                  <text x={-16} y={2.5} textAnchor="middle" fill={strokeColor} fontSize={5.5} fontWeight="bold">
+                    CB
+                  </text>
+                </g>
+
+                {/* Feeder Annotation */}
+                {calc ? (
+                  <g transform={`translate(${cbX + 12}, ${cbY - 3})`}>
+                    <text fill={th.textMain} fontSize={9} fontWeight="700">
+                      {edge.fdrNo} · {calc.cbDesc}
+                    </text>
+                    <text y={10.5} fill={th.textSub} fontSize={8}>
+                      {calc.cableDesc} · {calc.racewayDesc} · {calc.lengthM}m · VD {calc.vdPercent.toFixed(2)}%
+                    </text>
+                  </g>
+                ) : (
+                  <g transform={`translate(${cbX + 12}, ${cbY - 3})`}>
+                    <text fill={th.textMain} fontSize={9} fontWeight="700">
+                      {edge.label ?? `${edge.fdrNo} · ${edge.cb.type} ${edge.cb.ratingA}A ${edge.cb.poles}P (${edge.cb.normalState})`}
+                    </text>
+                    <text y={10.5} fill={th.textSub} fontSize={8}>
+                      {edge.cable.type} {edge.cable.coresPerRun * edge.cable.parallelRuns}×{edge.cable.sizeMm2} + G{edge.cable.groundSizeMm2} · {edge.cable.racewayType === 'NONE' ? '-' : `${edge.cable.racewaySize} ${edge.cable.racewayType}`} · {edge.cable.lengthM}m
+                    </text>
+                  </g>
+                )}
+              </g>
+            );
+          })}
+
+          {/* Nodes */}
+          {nodes.map((node) => {
+            const isSelected = selectedNodeId === node.id;
+            const isConnectSrc = connectSourceId === node.id;
+            const busInfo = analysis.buses[node.id];
+
+            const borderColor = isConnectSrc
+              ? th.tieWire
+              : isSelected
+              ? th.accent
+              : th.border;
+
+            return (
+              <g
+                key={node.id}
+                transform={`translate(${node.x}, ${node.y})`}
+                className="cursor-pointer"
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                  if (isConnectMode) {
+                    if (!connectSourceId) {
+                      onSelectNode(node.id);
+                    } else if (connectSourceId !== node.id) {
+                      onConnectNodes(connectSourceId, node.id);
+                    }
+                    return;
+                  }
+                  onSelectNode(node.id);
+                  onSelectEdge(null);
+                  const pt = toCanvasCoords(e.clientX, e.clientY);
+                  setDraggingNode({
+                    id: node.id,
+                    offsetX: pt.x - node.x,
+                    offsetY: pt.y - node.y,
+                  });
+                }}
+              >
+                <rect
+                  width={node.width}
+                  height={node.height}
+                  rx={3}
+                  fill={th.boxBg}
+                  stroke={borderColor}
+                  strokeWidth={isSelected || isConnectSrc ? 2.4 : 1.3}
+                />
+                {renderNodeSymbol(node)}
+                <text
+                  x={node.width / 2}
+                  y={
+                    ['mdb', 'edp', 'db', 'i_ups', 'o_ups'].includes(node.type)
+                      ? node.props.branches?.length
+                        ? node.height - 20
+                        : (node.props.mainCbs?.length || node.props.mainCb)
+                        ? 58
+                        : 36
+                      : 46
+                  }
+                  textAnchor="middle"
+                  fill={th.textMain}
+                  fontSize={10.5}
+                  fontWeight="700"
+                >
+                  {node.label}
+                </text>
+                <text
+                  x={node.width / 2}
+                  y={
+                    ['mdb', 'edp', 'db', 'i_ups', 'o_ups'].includes(node.type)
+                      ? node.props.branches?.length
+                        ? node.height - 9
+                        : (node.props.mainCbs?.length || node.props.mainCb)
+                        ? 70
+                        : 49
+                      : 59
+                  }
+                  textAnchor="middle"
+                  fill={th.textSub}
+                  fontSize={8}
+                >
+                  {busInfo
+                    ? `${busInfo.totalKw.toFixed(1)} kW · Isc ${busInfo.iscKa.toFixed(1)} kA`
+                    : node.sublabel ?? ''}
+                </text>
+
+                {/* Resize Handles when Node is Selected */}
+                {isSelected && (
+                  <g>
+                    {/* Right edge handle */}
+                    <rect
+                      x={node.width - 4}
+                      y={node.height / 2 - 10}
+                      width={8}
+                      height={20}
+                      rx={2}
+                      fill={th.accent}
+                      stroke="#fff"
+                      strokeWidth={1}
+                      className="cursor-ew-resize"
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        const pt = toCanvasCoords(e.clientX, e.clientY);
+                        setResizingNode({
+                          id: node.id,
+                          mode: 'e',
+                          startX: pt.x,
+                          startY: pt.y,
+                          origW: node.width,
+                          origH: node.height,
+                        });
+                      }}
+                    />
+                    {/* Bottom edge handle */}
+                    <rect
+                      x={node.width / 2 - 10}
+                      y={node.height - 4}
+                      width={20}
+                      height={8}
+                      rx={2}
+                      fill={th.accent}
+                      stroke="#fff"
+                      strokeWidth={1}
+                      className="cursor-ns-resize"
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        const pt = toCanvasCoords(e.clientX, e.clientY);
+                        setResizingNode({
+                          id: node.id,
+                          mode: 's',
+                          startX: pt.x,
+                          startY: pt.y,
+                          origW: node.width,
+                          origH: node.height,
+                        });
+                      }}
+                    />
+                    {/* Bottom-Right corner handle */}
+                    <rect
+                      x={node.width - 6}
+                      y={node.height - 6}
+                      width={12}
+                      height={12}
+                      rx={2}
+                      fill={th.accent}
+                      stroke="#fff"
+                      strokeWidth={1.2}
+                      className="cursor-nwse-resize"
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        const pt = toCanvasCoords(e.clientX, e.clientY);
+                        setResizingNode({
+                          id: node.id,
+                          mode: 'se',
+                          startX: pt.x,
+                          startY: pt.y,
+                          origW: node.width,
+                          origH: node.height,
+                        });
+                      }}
+                    />
+                  </g>
+                )}
+              </g>
+            );
+          })}
+
+          {/* Bottom SYMBOLS & NOTES Strip (AIS Consultant Standard with Vector Symbols) */}
+          <g transform="translate(14, 968)">
+            <rect width={1186} height={80} fill={th.boxBg} stroke={th.border} strokeWidth={1.2} />
+            <line x1={540} y1={0} x2={540} y2={80} stroke={th.border} />
+            <text x={12} y={15} fill={th.textMain} fontSize={9} fontWeight="bold">
+              SYMBOLS :- (สัญลักษณ์มาตรฐาน AIS / วสท. 2564)
+            </text>
+
+            {/* Row 1 vector symbols */}
+            <g transform="translate(14, 24)">
+              <rect x={0} y={0} width={14} height={10} fill={th.boxBg} stroke={th.wire} strokeWidth={1.1} />
+              <line x1={0} y1={10} x2={14} y2={0} stroke={th.wire} strokeWidth={1} />
+              <text x={18} y={8} fill={th.textSub} fontSize={7.8}>= SURGE ARRESTER (SA)</text>
+            </g>
+            <g transform="translate(168, 24)">
+              <rect x={0} y={0} width={14} height={10} fill={th.boxBg} stroke={th.wire} strokeWidth={1.1} />
+              <line x1={2} y1={5} x2={12} y2={5} stroke={th.wire} strokeWidth={1} />
+              <text x={18} y={8} fill={th.textSub} fontSize={7.8}>= LIGHTNING ARRESTER (LA)</text>
+            </g>
+            <g transform="translate(348, 24)">
+              <rect x={0} y={0} width={12} height={10} fill={th.boxBg} stroke={th.wire} strokeWidth={1.1} />
+              <text x={6} y={7.5} textAnchor="middle" fill={th.wire} fontSize={7} fontWeight="bold">T</text>
+              <text x={16} y={8} fill={th.textSub} fontSize={7.8}>= THERMAL RELAY W/ SENSOR</text>
+            </g>
+
+            {/* Row 2 vector symbols */}
+            <g transform="translate(14, 42)">
+              <rect x={0} y={0} width={16} height={9} fill={th.boxBg} stroke={th.wire} strokeWidth={1.1} />
+              <line x1={-3} y1={4.5} x2={19} y2={4.5} stroke={th.wire} strokeWidth={1} />
+              <text x={22} y={7.5} fill={th.textSub} fontSize={7.8}>= HRC FUSE W/ AUX</text>
+            </g>
+            <g transform="translate(168, 42)">
+              <rect x={0} y={0} width={14} height={10} fill={th.boxBg} stroke={th.wire} strokeWidth={1.1} />
+              <text x={7} y={7.5} textAnchor="middle" fill={th.wire} fontSize={6.5} fontWeight="bold">US</text>
+              <text x={18} y={7.5} fill={th.textSub} fontSize={7.8}>= ULTRA SONIC SENSOR</text>
+            </g>
+            <g transform="translate(348, 42)">
+              <rect x={0} y={0} width={18} height={10} fill={th.boxBg} stroke={th.wire} strokeWidth={1} />
+              <text x={9} y={7.5} textAnchor="middle" fill={th.wire} fontSize={5.5} fontWeight="bold">CB-ST</text>
+              <text x={22} y={7.5} fill={th.textSub} fontSize={7.8}>= AUX CONTACT TO BAS</text>
+            </g>
+
+            {/* Row 3 vector symbols */}
+            <g transform="translate(14, 60)">
+              <circle cx={6} cy={5} r={5} fill={th.boxBg} stroke={th.wire} strokeWidth={1} />
+              <text x={6} y={7.5} textAnchor="middle" fill={th.wire} fontSize={6.5} fontWeight="bold">1</text>
+              <text x={15} y={8} fill={th.textSub} fontSize={7.8}>= LA 50kA (10/350μs)</text>
+            </g>
+            <g transform="translate(168, 60)">
+              <circle cx={6} cy={5} r={5} fill={th.boxBg} stroke={th.wire} strokeWidth={1} />
+              <text x={6} y={7.5} textAnchor="middle" fill={th.wire} fontSize={6.5} fontWeight="bold">3</text>
+              <text x={15} y={8} fill={th.textSub} fontSize={7.8}>= SA 40kA (8/20μs) 4P</text>
+            </g>
+            <g transform="translate(348, 60)">
+              <circle cx={5} cy={5} r={4.5} fill={th.boxBg} stroke={th.wire} strokeWidth={0.9} />
+              <line x1={2} y1={2} x2={8} y2={8} stroke={th.wire} strokeWidth={0.9} />
+              <line x1={8} y1={2} x2={2} y2={8} stroke={th.wire} strokeWidth={0.9} />
+              <text x={14} y={8} fill={th.textSub} fontSize={7.8}>= PILOT LAMP (R/Y/B)</text>
+            </g>
+
+            <text x={552} y={15} fill={th.textMain} fontSize={9} fontWeight="bold">
+              NOTE :- (ข้อกำหนดการติดตั้งระบบไฟฟ้า Data Center)
+            </text>
+            <text x={552} y={32} fill={th.textSub} fontSize={8.2}>
+              1. ระบบไฟฟ้า 3 เฟส 4 สาย 230/400V, 50Hz · คำนวณตามมาตรฐาน วสท. 2564 และ IEC 60909
+            </text>
+            <text x={552} y={48} fill={th.textSub} fontSize={8.2}>
+              2. ตู้ MDB/EDP ออกแบบ Form 3A/3B Type Test IP31 · อุปกรณ์ตัดตอนหลักเป็นชนิด Draw-out ACB
+            </text>
+            <text x={552} y={64} fill={th.textSub} fontSize={8.2}>
+              3. สายวงจรสำคัญและระบบดับเพลิง/ฉุกเฉิน ใช้สายทนไฟ CV-FD หรือเดินในท่อ IMC / Wireway ปิดฝา
+            </text>
+          </g>
+
+          {/* Right Vertical Title Block (AIS / SNB Consultant Style) */}
+          <g transform="translate(1214, 14)">
+            <rect width={192} height={1034} fill={th.boxBg} stroke={th.border} strokeWidth={1.4} />
+            {/* Owner */}
+            <text x={12} y={24} fill={th.textSub} fontSize={8.5} fontWeight="bold">OWNERS :</text>
+            <text x={12} y={42} fill={th.textMain} fontSize={9.5} fontWeight="bold">
+              {meta.customer.slice(0, 28)}
+            </text>
+            <line x1={0} y1={64} x2={192} y2={64} stroke={th.border} />
+
+            {/* Project */}
+            <text x={12} y={84} fill={th.textSub} fontSize={8.5} fontWeight="bold">PROJECT NAME :</text>
+            <text x={12} y={104} fill={th.textMain} fontSize={10} fontWeight="bold">
+              {meta.projectName.slice(0, 26)}
+            </text>
+            <text x={12} y={120} fill={th.textSub} fontSize={8.5}>{meta.location}</text>
+            <line x1={0} y1={140} x2={192} y2={140} stroke={th.border} />
+
+            {/* Designer */}
+            <text x={12} y={162} fill={th.textSub} fontSize={8.5} fontWeight="bold">ELECTRICAL ENGINEER :</text>
+            <text x={12} y={182} fill={th.textMain} fontSize={9.5}>{meta.designer}</text>
+            <text x={12} y={200} fill={th.textSub} fontSize={8.5}>
+              Utility: {meta.utility} {meta.hvVoltageKv} kV
+            </text>
+            <line x1={0} y1={224} x2={192} y2={224} stroke={th.border} />
+
+            {/* Compliance Status */}
+            <text x={12} y={246} fill={th.textSub} fontSize={8.5} fontWeight="bold">DESIGN CHECK (วสท. 2564):</text>
+            <g transform="translate(12, 262)">
+              {analysis.summary.overallPass ? (
+                <g>
+                  <CheckCircle2 width={14} height={14} color={th.ok} />
+                  <text x={18} y={11} fill={th.ok} fontSize={10} fontWeight="bold">
+                    PASS ({analysis.summary.passedCircuits}/{analysis.summary.totalCircuits})
+                  </text>
+                </g>
+              ) : (
+                <g>
+                  <AlertTriangle width={14} height={14} color={th.fail} />
+                  <text x={18} y={11} fill={th.fail} fontSize={10} fontWeight="bold">
+                    FAIL ({analysis.summary.failedCircuits} circuits)
+                  </text>
+                </g>
+              )}
+            </g>
+            <text x={12} y={294} fill={th.textSub} fontSize={8.5}>
+              Max ΣVD: {analysis.summary.maxCumVdPercent.toFixed(2)}% (≤ 5%)
+            </text>
+            <text x={12} y={310} fill={th.textSub} fontSize={8.5}>
+              Total Load: {analysis.summary.totalLoadKva.toFixed(1)} kVA
+            </text>
+            <line x1={0} y1={780} x2={192} y2={780} stroke={th.border} />
+
+            {/* Drawing Title */}
+            <text x={12} y={802} fill={th.textSub} fontSize={8.5} fontWeight="bold">DRAWING TITLE :</text>
+            <text x={12} y={822} fill={th.textMain} fontSize={10} fontWeight="bold">
+              SINGLE LINE DIAGRAM
+            </text>
+            <text x={12} y={838} fill={th.textSub} fontSize={8.5}>
+              POWER DISTRIBUTION SYSTEM
+            </text>
+            <line x1={0} y1={865} x2={192} y2={865} stroke={th.border} />
+
+            {/* Drawing No */}
+            <text x={12} y={886} fill={th.textSub} fontSize={8.5} fontWeight="bold">DRAWING NO. :</text>
+            <text x={12} y={906} fill={th.accent} fontSize={12} fontWeight="bold">
+              {meta.docNo}
+            </text>
+            <line x1={0} y1={925} x2={192} y2={925} stroke={th.border} />
+
+            {/* Rev / Date / Scale */}
+            <text x={12} y={946} fill={th.textSub} fontSize={8.5}>REV : {meta.rev}</text>
+            <text x={96} y={946} fill={th.textSub} fontSize={8.5}>SCALE : NTS</text>
+            <text x={12} y={966} fill={th.textSub} fontSize={8.5}>DATE : {meta.date}</text>
+          </g>
+        </g>
+      </svg>
+    </div>
+  );
+};
