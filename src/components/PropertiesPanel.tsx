@@ -932,6 +932,164 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             />
           </div>
         </div>
+
+        {/* Title Box & Drawing Frame Size */}
+        <div className="pt-2.5 border-t border-slate-800 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-sky-400 font-semibold">
+              ขนาด Title Box &amp; กรอบแบบ
+            </span>
+            <button
+              onClick={() =>
+                onUpdateMeta({
+                  frameWidth: 1420,
+                  frameHeight: 1060,
+                  titleWidth: 192,
+                  titleFontScale: 1,
+                })
+              }
+              className="text-[10px] text-amber-300 hover:underline"
+            >
+              รีเซ็ต A3
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-[11px] text-slate-400">ความกว้าง Title Box</label>
+              <div className="flex items-center gap-1 mt-0.5">
+                <button
+                  onClick={() =>
+                    onUpdateMeta({ titleWidth: Math.max(130, (meta.titleWidth ?? 192) - 20) })
+                  }
+                  className="px-2 py-1 bg-slate-800 hover:bg-slate-700 rounded font-bold"
+                >
+                  -
+                </button>
+                <input
+                  type="number"
+                  min={130}
+                  max={440}
+                  step={10}
+                  value={meta.titleWidth ?? 192}
+                  onChange={(e) =>
+                    onUpdateMeta({
+                      titleWidth: Math.max(130, Math.min(440, Number(e.target.value) || 192)),
+                    })
+                  }
+                  className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-center font-mono"
+                />
+                <button
+                  onClick={() =>
+                    onUpdateMeta({ titleWidth: Math.min(440, (meta.titleWidth ?? 192) + 20) })
+                  }
+                  className="px-2 py-1 bg-slate-800 hover:bg-slate-700 rounded font-bold"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            <div>
+              <label className="text-[11px] text-slate-400">ขนาดตัวอักษร Title</label>
+              <div className="flex items-center gap-1 mt-0.5">
+                <button
+                  onClick={() =>
+                    onUpdateMeta({
+                      titleFontScale: Math.max(
+                        0.7,
+                        Number(((meta.titleFontScale ?? 1) - 0.1).toFixed(1))
+                      ),
+                    })
+                  }
+                  className="px-2 py-1 bg-slate-800 hover:bg-slate-700 rounded font-bold"
+                >
+                  -
+                </button>
+                <div className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-center font-mono">
+                  {(meta.titleFontScale ?? 1).toFixed(1)}x
+                </div>
+                <button
+                  onClick={() =>
+                    onUpdateMeta({
+                      titleFontScale: Math.min(
+                        1.6,
+                        Number(((meta.titleFontScale ?? 1) + 0.1).toFixed(1))
+                      ),
+                    })
+                  }
+                  className="px-2 py-1 bg-slate-800 hover:bg-slate-700 rounded font-bold"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            <div>
+              <label className="text-[11px] text-slate-400">ความกว้างกรอบแบบ</label>
+              <div className="flex items-center gap-1 mt-0.5">
+                <button
+                  onClick={() =>
+                    onUpdateMeta({ frameWidth: Math.max(820, (meta.frameWidth ?? 1420) - 100) })
+                  }
+                  className="px-2 py-1 bg-slate-800 hover:bg-slate-700 rounded font-bold"
+                >
+                  -
+                </button>
+                <input
+                  type="number"
+                  min={820}
+                  step={50}
+                  value={meta.frameWidth ?? 1420}
+                  onChange={(e) =>
+                    onUpdateMeta({
+                      frameWidth: Math.max(820, Number(e.target.value) || 1420),
+                    })
+                  }
+                  className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-center font-mono"
+                />
+                <button
+                  onClick={() =>
+                    onUpdateMeta({ frameWidth: (meta.frameWidth ?? 1420) + 100 })
+                  }
+                  className="px-2 py-1 bg-slate-800 hover:bg-slate-700 rounded font-bold"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            <div>
+              <label className="text-[11px] text-slate-400">ความสูงกรอบแบบ</label>
+              <div className="flex items-center gap-1 mt-0.5">
+                <button
+                  onClick={() =>
+                    onUpdateMeta({ frameHeight: Math.max(620, (meta.frameHeight ?? 1060) - 80) })
+                  }
+                  className="px-2 py-1 bg-slate-800 hover:bg-slate-700 rounded font-bold"
+                >
+                  -
+                </button>
+                <input
+                  type="number"
+                  min={620}
+                  step={50}
+                  value={meta.frameHeight ?? 1060}
+                  onChange={(e) =>
+                    onUpdateMeta({
+                      frameHeight: Math.max(620, Number(e.target.value) || 1060),
+                    })
+                  }
+                  className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-center font-mono"
+                />
+                <button
+                  onClick={() =>
+                    onUpdateMeta({ frameHeight: (meta.frameHeight ?? 1060) + 80 })
+                  }
+                  className="px-2 py-1 bg-slate-800 hover:bg-slate-700 rounded font-bold"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

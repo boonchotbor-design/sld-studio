@@ -25,10 +25,13 @@ interface SldCanvasProps {
   analysis: DesignAnalysisResult;
   selectedNodeId: string | null;
   selectedEdgeId: string | null;
+  selectedTitleBlock?: boolean;
   connectSourceId: string | null;
   isConnectMode: boolean;
   onSelectNode: (id: string | null) => void;
   onSelectEdge: (id: string | null) => void;
+  onSelectTitleBlock?: (selected: boolean) => void;
+  onUpdateMeta?: (patch: Partial<ProjectMeta>) => void;
   onMoveNode: (id: string, x: number, y: number) => void;
   onResizeNode: (id: string, width: number, height: number) => void;
   onUpdateEdgeRoute: (
@@ -46,10 +49,13 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   analysis,
   selectedNodeId,
   selectedEdgeId,
+  selectedTitleBlock = false,
   connectSourceId,
   isConnectMode,
   onSelectNode,
   onSelectEdge,
+  onSelectTitleBlock,
+  onUpdateMeta,
   onMoveNode,
   onResizeNode,
   onUpdateEdgeRoute,
@@ -74,6 +80,14 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
     startY: number;
     origW: number;
     origH: number;
+  } | null>(null);
+  const [resizingTitle, setResizingTitle] = useState<{
+    mode: 'titleW' | 'frameW' | 'frameH' | 'frameSE';
+    startX: number;
+    startY: number;
+    origFrameW: number;
+    origFrameH: number;
+    origTitleW: number;
   } | null>(null);
   const [draggingEdge, setDraggingEdge] = useState<{
     id: string;
@@ -142,10 +156,22 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
     };
   };
 
+  const frameW = meta.frameWidth ?? 1420;
+  const frameH = meta.frameHeight ?? 1060;
+  const titleW = meta.titleWidth ?? 192;
+  const titleFontScale = meta.titleFontScale ?? 1;
+  const sheetMargin = 14;
+  const titleX = frameW - sheetMargin - titleW;
+  const titleY = sheetMargin;
+  const titleH = frameH - sheetMargin * 2;
+  const bottomStripY = frameH - sheetMargin - 80;
+  const bottomStripW = Math.max(300, titleX - sheetMargin * 2);
+
   const handleMouseDownCanvas = (e: React.MouseEvent<SVGSVGElement>) => {
     if (e.target === svgRef.current || (e.target as SVGElement).dataset.bg === 'true') {
       onSelectNode(null);
       onSelectEdge(null);
+      onSelectTitleBlock?.(false);
       setIsPanning({
         startX: e.clientX,
         startY: e.clientY,
@@ -156,7 +182,28 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   };
 
   const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (resizingNode) {
+    if (resizingTitle) {
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      const dx = pt.x - resizingTitle.startX;
+      const dy = pt.y - resizingTitle.startY;
+      if (resizingTitle.mode === 'titleW') {
+        const nextTitleW = Math.max(
+          130,
+          Math.min(440, Math.round((resizingTitle.origTitleW - dx) / 10) * 10)
+        );
+        onUpdateMeta?.({ titleWidth: nextTitleW });
+      } else {
+        const nextFrameW =
+          resizingTitle.mode === 'frameH'
+            ? resizingTitle.origFrameW
+            : Math.max(820, Math.round((resizingTitle.origFrameW + dx) / 10) * 10);
+        const nextFrameH =
+          resizingTitle.mode === 'frameW'
+            ? resizingTitle.origFrameH
+            : Math.max(620, Math.round((resizingTitle.origFrameH + dy) / 10) * 10);
+        onUpdateMeta?.({ frameWidth: nextFrameW, frameHeight: nextFrameH });
+      }
+    } else if (resizingNode) {
       const pt = toCanvasCoords(e.clientX, e.clientY);
       const dx = pt.x - resizingNode.startX;
       const dy = pt.y - resizingNode.startY;
@@ -207,6 +254,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   const handleMouseUp = () => {
     setDraggingNode(null);
     setResizingNode(null);
+    setResizingTitle(null);
     setDraggingEdge(null);
     setIsPanning(null);
   };
@@ -758,6 +806,110 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
         </div>
       )}
 
+      {selectedTitleBlock && onUpdateMeta && (
+        <div className="absolute bottom-3 right-3 z-20 flex flex-wrap items-center gap-2 bg-slate-900/95 border border-sky-500/60 rounded-lg px-3 py-2 shadow-xl backdrop-blur text-xs text-slate-200">
+          <span className="font-semibold text-sky-300">Title Box:</span>
+          <div className="flex items-center gap-1">
+            <span className="text-[11px] text-slate-400">กว้าง</span>
+            <button
+              onClick={() => onUpdateMeta({ titleWidth: Math.max(130, titleW - 20) })}
+              className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 font-bold"
+              title="ลดความกว้าง Title Box"
+            >
+              -
+            </button>
+            <span className="font-mono text-[11px] w-10 text-center">{titleW}</span>
+            <button
+              onClick={() => onUpdateMeta({ titleWidth: Math.min(440, titleW + 20) })}
+              className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 font-bold"
+              title="เพิ่มความกว้าง Title Box"
+            >
+              +
+            </button>
+          </div>
+          <div className="w-px h-4 bg-slate-700" />
+          <div className="flex items-center gap-1">
+            <span className="text-[11px] text-slate-400">กรอบ W</span>
+            <button
+              onClick={() => onUpdateMeta({ frameWidth: Math.max(820, frameW - 100) })}
+              className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 font-bold"
+              title="ลดความกว้างกรอบแบบ"
+            >
+              -
+            </button>
+            <span className="font-mono text-[11px] w-10 text-center">{frameW}</span>
+            <button
+              onClick={() => onUpdateMeta({ frameWidth: frameW + 100 })}
+              className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 font-bold"
+              title="เพิ่มความกว้างกรอบแบบ"
+            >
+              +
+            </button>
+          </div>
+          <div className="flex items-center gap-1">
+            <span className="text-[11px] text-slate-400">H</span>
+            <button
+              onClick={() => onUpdateMeta({ frameHeight: Math.max(620, frameH - 80) })}
+              className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 font-bold"
+              title="ลดความสูงกรอบแบบ"
+            >
+              -
+            </button>
+            <span className="font-mono text-[11px] w-10 text-center">{frameH}</span>
+            <button
+              onClick={() => onUpdateMeta({ frameHeight: frameH + 80 })}
+              className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 font-bold"
+              title="เพิ่มความสูงกรอบแบบ"
+            >
+              +
+            </button>
+          </div>
+          <div className="w-px h-4 bg-slate-700" />
+          <div className="flex items-center gap-1">
+            <span className="text-[11px] text-slate-400">ตัวอักษร</span>
+            <button
+              onClick={() =>
+                onUpdateMeta({
+                  titleFontScale: Math.max(0.7, Number((titleFontScale - 0.1).toFixed(1))),
+                })
+              }
+              className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 font-bold"
+              title="ลดขนาดตัวอักษร Title Box"
+            >
+              -
+            </button>
+            <span className="font-mono text-[11px] w-9 text-center">
+              {titleFontScale.toFixed(1)}x
+            </span>
+            <button
+              onClick={() =>
+                onUpdateMeta({
+                  titleFontScale: Math.min(1.6, Number((titleFontScale + 0.1).toFixed(1))),
+                })
+              }
+              className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 font-bold"
+              title="เพิ่มขนาดตัวอักษร Title Box"
+            >
+              +
+            </button>
+          </div>
+          <button
+            onClick={() =>
+              onUpdateMeta({
+                frameWidth: 1420,
+                frameHeight: 1060,
+                titleWidth: 192,
+                titleFontScale: 1,
+              })
+            }
+            className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-amber-300"
+            title="รีเซ็ตขนาดมาตรฐาน A3 (1420×1060)"
+          >
+            รีเซ็ต
+          </button>
+        </div>
+      )}
+
       <svg
         ref={svgRef}
         className="w-full h-full cursor-grab active:cursor-grabbing"
@@ -780,11 +932,11 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
             data-bg="true"
             x={0}
             y={0}
-            width={1420}
-            height={1060}
+            width={frameW}
+            height={frameH}
             fill="none"
-            stroke={th.border}
-            strokeWidth={2}
+            stroke={selectedTitleBlock ? th.accent : th.border}
+            strokeWidth={selectedTitleBlock ? 2.4 : 2}
           />
 
           {/* Edges (Feeders & Circuits) */}
@@ -1192,9 +1344,15 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
           })}
 
           {/* Bottom SYMBOLS & NOTES Strip (AIS Consultant Standard with Vector Symbols) */}
-          <g transform="translate(14, 968)">
-            <rect width={1186} height={80} fill={th.boxBg} stroke={th.border} strokeWidth={1.2} />
-            <line x1={540} y1={0} x2={540} y2={80} stroke={th.border} />
+          <g transform={`translate(${sheetMargin}, ${bottomStripY})`}>
+            <defs>
+              <clipPath id="bottom-strip-clip">
+                <rect x={0} y={0} width={bottomStripW} height={80} />
+              </clipPath>
+            </defs>
+            <rect width={bottomStripW} height={80} fill={th.boxBg} stroke={th.border} strokeWidth={1.2} />
+            <g clipPath="url(#bottom-strip-clip)">
+              <line x1={Math.min(540, bottomStripW * 0.46)} y1={0} x2={Math.min(540, bottomStripW * 0.46)} y2={80} stroke={th.border} />
             <text x={12} y={15} fill={th.textMain} fontSize={9} fontWeight="bold">
               SYMBOLS :- (สัญลักษณ์มาตรฐาน AIS / วสท. 2564)
             </text>
@@ -1251,95 +1409,220 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
               <text x={14} y={8} fill={th.textSub} fontSize={7.8}>= PILOT LAMP (R/Y/B)</text>
             </g>
 
-            <text x={552} y={15} fill={th.textMain} fontSize={9} fontWeight="bold">
+            <text x={Math.min(540, bottomStripW * 0.46) + 12} y={15} fill={th.textMain} fontSize={9} fontWeight="bold">
               NOTE :- (ข้อกำหนดการติดตั้งระบบไฟฟ้า Data Center)
             </text>
-            <text x={552} y={32} fill={th.textSub} fontSize={8.2}>
+            <text x={Math.min(540, bottomStripW * 0.46) + 12} y={32} fill={th.textSub} fontSize={8.2}>
               1. ระบบไฟฟ้า 3 เฟส 4 สาย 230/400V, 50Hz · คำนวณตามมาตรฐาน วสท. 2564 และ IEC 60909
             </text>
-            <text x={552} y={48} fill={th.textSub} fontSize={8.2}>
+            <text x={Math.min(540, bottomStripW * 0.46) + 12} y={48} fill={th.textSub} fontSize={8.2}>
               2. ตู้ MDB/EDP ออกแบบ Form 3A/3B Type Test IP31 · อุปกรณ์ตัดตอนหลักเป็นชนิด Draw-out ACB
             </text>
-            <text x={552} y={64} fill={th.textSub} fontSize={8.2}>
+            <text x={Math.min(540, bottomStripW * 0.46) + 12} y={64} fill={th.textSub} fontSize={8.2}>
               3. สายวงจรสำคัญและระบบดับเพลิง/ฉุกเฉิน ใช้สายทนไฟ CV-FD หรือเดินในท่อ IMC / Wireway ปิดฝา
             </text>
+            </g>
           </g>
 
           {/* Right Vertical Title Block (AIS / SNB Consultant Style) */}
-          <g transform="translate(1214, 14)">
-            <rect width={192} height={1034} fill={th.boxBg} stroke={th.border} strokeWidth={1.4} />
-            {/* Owner */}
-            <text x={12} y={24} fill={th.textSub} fontSize={8.5} fontWeight="bold">OWNERS :</text>
-            <text x={12} y={42} fill={th.textMain} fontSize={9.5} fontWeight="bold">
-              {meta.customer.slice(0, 28)}
-            </text>
-            <line x1={0} y1={64} x2={192} y2={64} stroke={th.border} />
+          <g
+            transform={`translate(${titleX}, ${titleY})`}
+            className="cursor-pointer"
+            onMouseDown={(e) => {
+              e.stopPropagation();
+              onSelectNode(null);
+              onSelectEdge(null);
+              onSelectTitleBlock?.(true);
+            }}
+          >
+            <defs>
+              <clipPath id="title-block-clip">
+                <rect x={0} y={0} width={titleW} height={titleH} />
+              </clipPath>
+            </defs>
+            <rect
+              width={titleW}
+              height={titleH}
+              fill={th.boxBg}
+              stroke={selectedTitleBlock ? th.accent : th.border}
+              strokeWidth={selectedTitleBlock ? 2.2 : 1.4}
+            />
+            <g clipPath="url(#title-block-clip)">
+              {/* Owner */}
+              <text x={12} y={24} fill={th.textSub} fontSize={8.5 * titleFontScale} fontWeight="bold">OWNERS :</text>
+              <text x={12} y={42} fill={th.textMain} fontSize={9.5 * titleFontScale} fontWeight="bold">
+                {meta.customer.slice(0, Math.max(16, Math.floor(titleW / 6.8)))}
+              </text>
+              <line x1={0} y1={64} x2={titleW} y2={64} stroke={th.border} />
 
-            {/* Project */}
-            <text x={12} y={84} fill={th.textSub} fontSize={8.5} fontWeight="bold">PROJECT NAME :</text>
-            <text x={12} y={104} fill={th.textMain} fontSize={10} fontWeight="bold">
-              {meta.projectName.slice(0, 26)}
-            </text>
-            <text x={12} y={120} fill={th.textSub} fontSize={8.5}>{meta.location}</text>
-            <line x1={0} y1={140} x2={192} y2={140} stroke={th.border} />
+              {/* Project */}
+              <text x={12} y={84} fill={th.textSub} fontSize={8.5 * titleFontScale} fontWeight="bold">PROJECT NAME :</text>
+              <text x={12} y={104} fill={th.textMain} fontSize={10 * titleFontScale} fontWeight="bold">
+                {meta.projectName.slice(0, Math.max(15, Math.floor(titleW / 7.2)))}
+              </text>
+              <text x={12} y={120} fill={th.textSub} fontSize={8.5 * titleFontScale}>{meta.location}</text>
+              <line x1={0} y1={140} x2={titleW} y2={140} stroke={th.border} />
 
-            {/* Designer */}
-            <text x={12} y={162} fill={th.textSub} fontSize={8.5} fontWeight="bold">ELECTRICAL ENGINEER :</text>
-            <text x={12} y={182} fill={th.textMain} fontSize={9.5}>{meta.designer}</text>
-            <text x={12} y={200} fill={th.textSub} fontSize={8.5}>
-              Utility: {meta.utility} {meta.hvVoltageKv} kV
-            </text>
-            <line x1={0} y1={224} x2={192} y2={224} stroke={th.border} />
+              {/* Designer */}
+              <text x={12} y={162} fill={th.textSub} fontSize={8.5 * titleFontScale} fontWeight="bold">ELECTRICAL ENGINEER :</text>
+              <text x={12} y={182} fill={th.textMain} fontSize={9.5 * titleFontScale}>{meta.designer}</text>
+              <text x={12} y={200} fill={th.textSub} fontSize={8.5 * titleFontScale}>
+                Utility: {meta.utility} {meta.hvVoltageKv} kV
+              </text>
+              <line x1={0} y1={224} x2={titleW} y2={224} stroke={th.border} />
 
-            {/* Compliance Status */}
-            <text x={12} y={246} fill={th.textSub} fontSize={8.5} fontWeight="bold">DESIGN CHECK (วสท. 2564):</text>
-            <g transform="translate(12, 262)">
-              {analysis.summary.overallPass ? (
-                <g>
-                  <CheckCircle2 width={14} height={14} color={th.ok} />
-                  <text x={18} y={11} fill={th.ok} fontSize={10} fontWeight="bold">
-                    PASS ({analysis.summary.passedCircuits}/{analysis.summary.totalCircuits})
-                  </text>
-                </g>
-              ) : (
-                <g>
-                  <AlertTriangle width={14} height={14} color={th.fail} />
-                  <text x={18} y={11} fill={th.fail} fontSize={10} fontWeight="bold">
-                    FAIL ({analysis.summary.failedCircuits} circuits)
-                  </text>
-                </g>
-              )}
+              {/* Compliance Status */}
+              <text x={12} y={246} fill={th.textSub} fontSize={8.5 * titleFontScale} fontWeight="bold">DESIGN CHECK (วสท. 2564):</text>
+              <g transform="translate(12, 262)">
+                {analysis.summary.overallPass ? (
+                  <g>
+                    <CheckCircle2 width={14} height={14} color={th.ok} />
+                    <text x={18} y={11} fill={th.ok} fontSize={10 * titleFontScale} fontWeight="bold">
+                      PASS ({analysis.summary.passedCircuits}/{analysis.summary.totalCircuits})
+                    </text>
+                  </g>
+                ) : (
+                  <g>
+                    <AlertTriangle width={14} height={14} color={th.fail} />
+                    <text x={18} y={11} fill={th.fail} fontSize={10 * titleFontScale} fontWeight="bold">
+                      FAIL ({analysis.summary.failedCircuits} circuits)
+                    </text>
+                  </g>
+                )}
+              </g>
+              <text x={12} y={294} fill={th.textSub} fontSize={8.5 * titleFontScale}>
+                Max ΣVD: {analysis.summary.maxCumVdPercent.toFixed(2)}% (≤ 5%)
+              </text>
+              <text x={12} y={310} fill={th.textSub} fontSize={8.5 * titleFontScale}>
+                Total Load: {analysis.summary.totalLoadKva.toFixed(1)} kVA
+              </text>
+              <line x1={0} y1={Math.max(340, titleH - 254)} x2={titleW} y2={Math.max(340, titleH - 254)} stroke={th.border} />
+
+              {/* Drawing Title */}
+              <text x={12} y={Math.max(362, titleH - 232)} fill={th.textSub} fontSize={8.5 * titleFontScale} fontWeight="bold">DRAWING TITLE :</text>
+              <text x={12} y={Math.max(382, titleH - 212)} fill={th.textMain} fontSize={10 * titleFontScale} fontWeight="bold">
+                SINGLE LINE DIAGRAM
+              </text>
+              <text x={12} y={Math.max(398, titleH - 196)} fill={th.textSub} fontSize={8.5 * titleFontScale}>
+                POWER DISTRIBUTION SYSTEM
+              </text>
+              <line x1={0} y1={Math.max(425, titleH - 169)} x2={titleW} y2={Math.max(425, titleH - 169)} stroke={th.border} />
+
+              {/* Drawing No */}
+              <text x={12} y={Math.max(446, titleH - 148)} fill={th.textSub} fontSize={8.5 * titleFontScale} fontWeight="bold">DRAWING NO. :</text>
+              <text x={12} y={Math.max(466, titleH - 128)} fill={th.accent} fontSize={12 * titleFontScale} fontWeight="bold">
+                {meta.docNo}
+              </text>
+              <line x1={0} y1={Math.max(485, titleH - 109)} x2={titleW} y2={Math.max(485, titleH - 109)} stroke={th.border} />
+
+              {/* Rev / Date / Scale */}
+              <text x={12} y={Math.max(506, titleH - 88)} fill={th.textSub} fontSize={8.5 * titleFontScale}>REV : {meta.rev}</text>
+              <text x={Math.round(titleW * 0.5)} y={Math.max(506, titleH - 88)} fill={th.textSub} fontSize={8.5 * titleFontScale}>SCALE : NTS</text>
+              <text x={12} y={Math.max(526, titleH - 68)} fill={th.textSub} fontSize={8.5 * titleFontScale}>DATE : {meta.date}</text>
             </g>
-            <text x={12} y={294} fill={th.textSub} fontSize={8.5}>
-              Max ΣVD: {analysis.summary.maxCumVdPercent.toFixed(2)}% (≤ 5%)
-            </text>
-            <text x={12} y={310} fill={th.textSub} fontSize={8.5}>
-              Total Load: {analysis.summary.totalLoadKva.toFixed(1)} kVA
-            </text>
-            <line x1={0} y1={780} x2={192} y2={780} stroke={th.border} />
 
-            {/* Drawing Title */}
-            <text x={12} y={802} fill={th.textSub} fontSize={8.5} fontWeight="bold">DRAWING TITLE :</text>
-            <text x={12} y={822} fill={th.textMain} fontSize={10} fontWeight="bold">
-              SINGLE LINE DIAGRAM
-            </text>
-            <text x={12} y={838} fill={th.textSub} fontSize={8.5}>
-              POWER DISTRIBUTION SYSTEM
-            </text>
-            <line x1={0} y1={865} x2={192} y2={865} stroke={th.border} />
-
-            {/* Drawing No */}
-            <text x={12} y={886} fill={th.textSub} fontSize={8.5} fontWeight="bold">DRAWING NO. :</text>
-            <text x={12} y={906} fill={th.accent} fontSize={12} fontWeight="bold">
-              {meta.docNo}
-            </text>
-            <line x1={0} y1={925} x2={192} y2={925} stroke={th.border} />
-
-            {/* Rev / Date / Scale */}
-            <text x={12} y={946} fill={th.textSub} fontSize={8.5}>REV : {meta.rev}</text>
-            <text x={96} y={946} fill={th.textSub} fontSize={8.5}>SCALE : NTS</text>
-            <text x={12} y={966} fill={th.textSub} fontSize={8.5}>DATE : {meta.date}</text>
+            {/* Left-edge Resize Handle for Title Box Width */}
+            {selectedTitleBlock && (
+              <rect
+                x={-5}
+                y={titleH / 2 - 22}
+                width={10}
+                height={44}
+                rx={3}
+                fill={th.accent}
+                stroke="#fff"
+                strokeWidth={1.2}
+                className="cursor-ew-resize"
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                  const pt = toCanvasCoords(e.clientX, e.clientY);
+                  setResizingTitle({
+                    mode: 'titleW',
+                    startX: pt.x,
+                    startY: pt.y,
+                    origFrameW: frameW,
+                    origFrameH: frameH,
+                    origTitleW: titleW,
+                  });
+                }}
+              />
+            )}
           </g>
+
+          {/* Outer Frame Resize Handles when Title Box / Frame is selected */}
+          {selectedTitleBlock && (
+            <g>
+              <rect
+                x={frameW - 5}
+                y={frameH / 2 - 22}
+                width={10}
+                height={44}
+                rx={3}
+                fill={th.accent}
+                stroke="#fff"
+                strokeWidth={1.2}
+                className="cursor-ew-resize"
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                  const pt = toCanvasCoords(e.clientX, e.clientY);
+                  setResizingTitle({
+                    mode: 'frameW',
+                    startX: pt.x,
+                    startY: pt.y,
+                    origFrameW: frameW,
+                    origFrameH: frameH,
+                    origTitleW: titleW,
+                  });
+                }}
+              />
+              <rect
+                x={frameW / 2 - 22}
+                y={frameH - 5}
+                width={44}
+                height={10}
+                rx={3}
+                fill={th.accent}
+                stroke="#fff"
+                strokeWidth={1.2}
+                className="cursor-ns-resize"
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                  const pt = toCanvasCoords(e.clientX, e.clientY);
+                  setResizingTitle({
+                    mode: 'frameH',
+                    startX: pt.x,
+                    startY: pt.y,
+                    origFrameW: frameW,
+                    origFrameH: frameH,
+                    origTitleW: titleW,
+                  });
+                }}
+              />
+              <rect
+                x={frameW - 7}
+                y={frameH - 7}
+                width={14}
+                height={14}
+                rx={3}
+                fill={th.accent}
+                stroke="#fff"
+                strokeWidth={1.2}
+                className="cursor-nwse-resize"
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                  const pt = toCanvasCoords(e.clientX, e.clientY);
+                  setResizingTitle({
+                    mode: 'frameSE',
+                    startX: pt.x,
+                    startY: pt.y,
+                    origFrameW: frameW,
+                    origFrameH: frameH,
+                    origTitleW: titleW,
+                  });
+                }}
+              />
+            </g>
+          )}
         </g>
       </svg>
     </div>

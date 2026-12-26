@@ -57,6 +57,10 @@ export interface ProjectMeta {
   ambientAirC: number;
   ambientGroundC: number;
   buildingType: string;
+  frameWidth?: number;
+  frameHeight?: number;
+  titleWidth?: number;
+  titleFontScale?: number;
 }
 
 export interface NodeProps {

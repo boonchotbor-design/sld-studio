@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Zap,
   Play,
@@ -22,6 +22,7 @@ import {
   FilePlus2,
   FolderOpen,
   Save,
+  SaveAll,
 } from 'lucide-react';
 import { PROJECT_TEMPLATES } from './data/templates';
 import { analyzeProject } from './engine/eit2564';
@@ -39,6 +40,28 @@ import { BoqView } from './components/BoqView';
 import { exportBoqToExcel } from './utils/exportBoq';
 
 type ActiveTab = 'sld' | 'feeder' | 'report' | 'boq';
+
+interface FileSystemWritableLike {
+  write: (data: string) => Promise<void>;
+  close: () => Promise<void>;
+}
+
+interface FileSystemFileHandleLike {
+  name: string;
+  getFile: () => Promise<File>;
+  createWritable: () => Promise<FileSystemWritableLike>;
+}
+
+interface FilePickerWindow {
+  showOpenFilePicker?: (options?: {
+    multiple?: boolean;
+    types?: { description: string; accept: Record<string, string[]> }[];
+  }) => Promise<FileSystemFileHandleLike[]>;
+  showSaveFilePicker?: (options?: {
+    suggestedName?: string;
+    types?: { description: string; accept: Record<string, string[]> }[];
+  }) => Promise<FileSystemFileHandleLike>;
+}
 
 const PALETTE_ITEMS: {
   type: NodeCategory;
@@ -277,9 +300,16 @@ export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('sld');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [selectedTitleBlock, setSelectedTitleBlock] = useState(false);
   const [isConnectMode, setIsConnectMode] = useState(false);
   const [connectSourceId, setConnectSourceId] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const fileHandleRef = useRef<FileSystemFileHandleLike | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [currentFileName, setCurrentFileName] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<string | null>(null);
+  const [saveAsModalOpen, setSaveAsModalOpen] = useState(false);
+  const [saveAsInputName, setSaveAsInputName] = useState('');
 
   const analysis = useMemo(
     () => analyzeProject(meta, nodes, edges),
@@ -289,17 +319,22 @@ export function App() {
   const handleLoadTemplate = (tplId: string) => {
     const tpl = PROJECT_TEMPLATES.find((t) => t.id === tplId);
     if (!tpl) return;
+    fileHandleRef.current = null;
+    setCurrentFileName(null);
     setActiveTemplateId(tpl.id);
     setMeta(tpl.meta);
     setNodes(tpl.nodes);
     setEdges(tpl.edges);
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
+    setSelectedTitleBlock(false);
     setIsConnectMode(false);
     setConnectSourceId(null);
   };
 
   const handleNewProject = () => {
+    fileHandleRef.current = null;
+    setCurrentFileName(null);
     setActiveTemplateId('blank');
     setMeta({
       id: `proj-${Date.now()}`,
@@ -323,20 +358,141 @@ export function App() {
     setEdges([]);
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
+    setSelectedTitleBlock(false);
     setIsConnectMode(false);
     setConnectSourceId(null);
     setActiveTab('sld');
   };
 
-  const handleSaveProject = () => {
-    const payload = JSON.stringify({ meta, nodes, edges }, null, 2);
+  const flashSaveStatus = useCallback((msg: string) => {
+    setSaveStatus(msg);
+    window.setTimeout(() => {
+      setSaveStatus((prev) => (prev === msg ? null : prev));
+    }, 2500);
+  }, []);
+
+  const downloadPayload = useCallback((filename: string, payload: string) => {
+    const finalName =
+      filename.endsWith('.sld.json') || filename.endsWith('.json')
+        ? filename
+        : `${filename}.sld.json`;
     const blob = new Blob([payload], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${meta.docNo || 'project'}.sld.json`;
+    a.download = finalName;
     a.click();
     URL.revokeObjectURL(url);
+    setCurrentFileName(finalName);
+  }, []);
+
+  const handleSaveAsProject = useCallback(async () => {
+    const payload = JSON.stringify({ meta, nodes, edges }, null, 2);
+    const suggestedName = currentFileName || `${meta.docNo || 'project'}.sld.json`;
+    const pickerWin = window as unknown as FilePickerWindow;
+
+    if (pickerWin.showSaveFilePicker) {
+      try {
+        const handle = await pickerWin.showSaveFilePicker({
+          suggestedName,
+          types: [
+            {
+              description: 'SLD Project (*.sld.json)',
+              accept: { 'application/json': ['.sld.json', '.json'] },
+            },
+          ],
+        });
+        const writable = await handle.createWritable();
+        await writable.write(payload);
+        await writable.close();
+        fileHandleRef.current = handle;
+        setCurrentFileName(handle.name);
+        flashSaveStatus(`บันทึกเป็น ${handle.name} แล้ว`);
+        return;
+      } catch (err) {
+        if ((err as DOMException)?.name === 'AbortError') return;
+      }
+    }
+
+    setSaveAsInputName(suggestedName);
+    setSaveAsModalOpen(true);
+  }, [currentFileName, edges, flashSaveStatus, meta, nodes]);
+
+  const handleSaveProject = useCallback(async () => {
+    const payload = JSON.stringify({ meta, nodes, edges }, null, 2);
+    if (fileHandleRef.current) {
+      try {
+        const writable = await fileHandleRef.current.createWritable();
+        await writable.write(payload);
+        await writable.close();
+        flashSaveStatus(`บันทึก ${fileHandleRef.current.name} แล้ว`);
+        return;
+      } catch {
+        // Fallback to Save As if handle is no longer writable
+      }
+    }
+    await handleSaveAsProject();
+  }, [edges, flashSaveStatus, handleSaveAsProject, meta, nodes]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          void handleSaveAsProject();
+        } else {
+          void handleSaveProject();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleSaveAsProject, handleSaveProject]);
+
+  const loadParsedProject = (text: string, filename: string, handle: FileSystemFileHandleLike | null) => {
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed.meta && Array.isArray(parsed.nodes) && Array.isArray(parsed.edges)) {
+        fileHandleRef.current = handle;
+        setCurrentFileName(filename);
+        setActiveTemplateId('custom');
+        setMeta(parsed.meta);
+        setNodes(parsed.nodes);
+        setEdges(parsed.edges);
+        setSelectedNodeId(null);
+        setSelectedEdgeId(null);
+        setSelectedTitleBlock(false);
+      } else {
+        alert('ไฟล์ไม่ถูกต้อง กรุณาเลือกไฟล์ .sld.json ที่บันทึกจากโปรแกรม');
+      }
+    } catch {
+      alert('ไฟล์ไม่ถูกต้อง กรุณาเลือกไฟล์ .sld.json ที่บันทึกจากโปรแกรม');
+    }
+  };
+
+  const handleOpenClick = async () => {
+    const pickerWin = window as unknown as FilePickerWindow;
+    if (pickerWin.showOpenFilePicker) {
+      try {
+        const [handle] = await pickerWin.showOpenFilePicker({
+          multiple: false,
+          types: [
+            {
+              description: 'SLD Project (*.sld.json)',
+              accept: { 'application/json': ['.json', '.sld.json'] },
+            },
+          ],
+        });
+        if (!handle) return;
+        const file = await handle.getFile();
+        const text = await file.text();
+        loadParsedProject(text, file.name, handle);
+        return;
+      } catch (err) {
+        if ((err as DOMException)?.name === 'AbortError') return;
+      }
+    }
+    fileInputRef.current?.click();
   };
 
   const handleOpenProject = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -344,19 +500,7 @@ export function App() {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result));
-        if (parsed.meta && Array.isArray(parsed.nodes) && Array.isArray(parsed.edges)) {
-          setActiveTemplateId('custom');
-          setMeta(parsed.meta);
-          setNodes(parsed.nodes);
-          setEdges(parsed.edges);
-          setSelectedNodeId(null);
-          setSelectedEdgeId(null);
-        }
-      } catch {
-        alert('ไฟล์ไม่ถูกต้อง กรุณาเลือกไฟล์ .sld.json ที่บันทึกจากโปรแกรม');
-      }
+      loadParsedProject(String(reader.result), file.name, null);
     };
     reader.readAsText(file);
     e.target.value = '';
@@ -462,27 +606,55 @@ export function App() {
           </button>
 
           <button
-            onClick={handleSaveProject}
+            onClick={() => void handleSaveProject()}
             className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs"
-            title="บันทึกโปรเจกต์เป็นไฟล์ (.sld.json)"
+            title={
+              currentFileName
+                ? `บันทึกทับไฟล์เดิม (${currentFileName}) [Ctrl+S]`
+                : 'บันทึกโปรเจกต์เป็นไฟล์ (.sld.json) [Ctrl+S]'
+            }
           >
             <Save className="w-3.5 h-3.5" />
             บันทึก
           </button>
 
-          <label
+          <button
+            onClick={() => void handleSaveAsProject()}
+            className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs"
+            title="บันทึกเป็นชื่อใหม่ (Save As) [Ctrl+Shift+S]"
+          >
+            <SaveAll className="w-3.5 h-3.5" />
+            บันทึกเป็น
+          </button>
+
+          <button
+            onClick={() => void handleOpenClick()}
             className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs cursor-pointer"
             title="เปิดไฟล์โปรเจกต์ (.sld.json)"
           >
             <FolderOpen className="w-3.5 h-3.5" />
             เปิดไฟล์
-            <input
-              type="file"
-              accept=".json,.sld.json"
-              onChange={handleOpenProject}
-              className="hidden"
-            />
-          </label>
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,.sld.json"
+            onChange={handleOpenProject}
+            className="hidden"
+          />
+
+          {(saveStatus || currentFileName) && (
+            <span
+              className={`text-[11px] px-2 py-0.5 rounded border truncate max-w-44 ${
+                saveStatus
+                  ? 'bg-emerald-950/60 border-emerald-700 text-emerald-300'
+                  : 'bg-slate-950 border-slate-800 text-slate-400'
+              }`}
+              title={currentFileName ?? undefined}
+            >
+              {saveStatus || currentFileName}
+            </span>
+          )}
 
           <select
             value={activeTemplateId}
@@ -665,6 +837,7 @@ export function App() {
                 analysis={analysis}
                 selectedNodeId={selectedNodeId}
                 selectedEdgeId={selectedEdgeId}
+                selectedTitleBlock={selectedTitleBlock}
                 connectSourceId={connectSourceId}
                 isConnectMode={isConnectMode}
                 onSelectNode={(id) => {
@@ -672,9 +845,15 @@ export function App() {
                     setConnectSourceId(id);
                   } else {
                     setSelectedNodeId(id);
+                    if (id) setSelectedTitleBlock(false);
                   }
                 }}
-                onSelectEdge={(id) => setSelectedEdgeId(id)}
+                onSelectEdge={(id) => {
+                  setSelectedEdgeId(id);
+                  if (id) setSelectedTitleBlock(false);
+                }}
+                onSelectTitleBlock={(sel) => setSelectedTitleBlock(sel)}
+                onUpdateMeta={(patch) => setMeta((m) => ({ ...m, ...patch }))}
                 onMoveNode={(id, x, y) =>
                   setNodes((prev) =>
                     prev.map((n) => (n.id === id ? { ...n, x, y } : n))
@@ -763,6 +942,55 @@ export function App() {
           </div>
         )}
       </div>
+
+      {/* Save As Fallback Modal (when showSaveFilePicker is unavailable) */}
+      {saveAsModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-700 rounded-xl p-4 w-full max-w-sm shadow-2xl space-y-3">
+            <div className="text-sm font-bold text-white">บันทึกไฟล์เป็นชื่อใหม่ (Save As)</div>
+            <div>
+              <label className="text-xs text-slate-400">ชื่อไฟล์ (.sld.json)</label>
+              <input
+                type="text"
+                autoFocus
+                value={saveAsInputName}
+                onChange={(e) => setSaveAsInputName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && saveAsInputName.trim()) {
+                    const payload = JSON.stringify({ meta, nodes, edges }, null, 2);
+                    downloadPayload(saveAsInputName.trim(), payload);
+                    setSaveAsModalOpen(false);
+                    flashSaveStatus('บันทึกเป็นชื่อใหม่แล้ว');
+                  } else if (e.key === 'Escape') {
+                    setSaveAsModalOpen(false);
+                  }
+                }}
+                className="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                onClick={() => setSaveAsModalOpen(false)}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300"
+              >
+                ยกเลิก
+              </button>
+              <button
+                onClick={() => {
+                  if (!saveAsInputName.trim()) return;
+                  const payload = JSON.stringify({ meta, nodes, edges }, null, 2);
+                  downloadPayload(saveAsInputName.trim(), payload);
+                  setSaveAsModalOpen(false);
+                  flashSaveStatus('บันทึกเป็นชื่อใหม่แล้ว');
+                }}
+                className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-xs font-semibold text-white"
+              >
+                บันทึก
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
