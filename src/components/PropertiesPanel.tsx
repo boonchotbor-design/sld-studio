@@ -5,13 +5,34 @@ import type {
   BreakerType,
   CableType,
   CircuitCalcResult,
+  LineStyle,
   LoadKind,
   PanelBreakerItem,
   ProjectMeta,
   RacewayType,
   SldEdge,
   SldNode,
+  WorkStatus,
 } from '../types/electrical';
+
+const BORDER_COLOR_SWATCHES = [
+  { label: 'ดำ (มาตรฐาน)', color: '#0f172a' },
+  { label: 'เทา (Existing)', color: '#64748b' },
+  { label: 'แดง (New)', color: '#dc2626' },
+  { label: 'น้ำเงิน', color: '#0284c7' },
+  { label: 'เขียว', color: '#16a34a' },
+  { label: 'ส้ม', color: '#d97706' },
+  { label: 'ม่วง', color: '#9333ea' },
+];
+
+const FILL_COLOR_SWATCHES = [
+  { label: 'ขาว (ปกติ)', color: '#ffffff' },
+  { label: 'เทาอ่อน (Existing)', color: '#f1f5f9' },
+  { label: 'แดงอ่อน (New)', color: '#fef2f2' },
+  { label: 'ฟ้าอ่อน', color: '#f0f9ff' },
+  { label: 'เขียวอ่อน', color: '#f0fdf4' },
+  { label: 'เหลืองอ่อน', color: '#fffbeb' },
+];
 
 interface PropertiesPanelProps {
   meta: ProjectMeta;
@@ -333,6 +354,95 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Edge Status & Wire Color */}
+        <div className="space-y-2 pt-2.5 border-t border-slate-800">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-slate-300">สถานะ &amp; สีเส้นวงจร</span>
+            <button
+              onClick={() =>
+                onUpdateEdge(selectedEdge.id, {
+                  status: undefined,
+                  wireColor: undefined,
+                  wireStyle: undefined,
+                })
+              }
+              className="text-[10px] text-slate-400 hover:text-amber-300"
+            >
+              รีเซ็ตสี
+            </button>
+          </div>
+          <div className="grid grid-cols-3 gap-1">
+            {(
+              [
+                { id: 'existing', label: 'ของเดิม (Existing)', color: '#64748b', style: 'dashed' as LineStyle },
+                { id: 'new', label: 'ของใหม่ (New)', color: '#dc2626', style: 'solid' as LineStyle },
+                { id: 'modify', label: 'ปรับปรุง', color: '#d97706', style: 'solid' as LineStyle },
+              ] as { id: WorkStatus; label: string; color: string; style: LineStyle }[]
+            ).map((preset) => (
+              <button
+                key={preset.id}
+                onClick={() =>
+                  onUpdateEdge(selectedEdge.id, {
+                    status: preset.id,
+                    wireColor: preset.color,
+                    wireStyle: preset.style,
+                  })
+                }
+                className={`px-1.5 py-1 rounded text-[10px] border ${
+                  selectedEdge.status === preset.id
+                    ? 'border-sky-400 bg-sky-950/60 text-white font-semibold'
+                    : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {BORDER_COLOR_SWATCHES.map((sw) => (
+              <button
+                key={sw.color}
+                onClick={() => onUpdateEdge(selectedEdge.id, { wireColor: sw.color })}
+                title={sw.label}
+                className={`w-5 h-5 rounded border ${
+                  selectedEdge.wireColor === sw.color
+                    ? 'ring-2 ring-sky-400 border-white'
+                    : 'border-slate-600'
+                }`}
+                style={{ backgroundColor: sw.color }}
+              />
+            ))}
+            <input
+              type="color"
+              value={selectedEdge.wireColor ?? '#0f172a'}
+              onChange={(e) => onUpdateEdge(selectedEdge.id, { wireColor: e.target.value })}
+              className="w-6 h-5 p-0 bg-transparent border border-slate-600 rounded cursor-pointer"
+              title="เลือกสีเส้นเอง"
+            />
+          </div>
+          <div className="grid grid-cols-3 gap-1">
+            {(
+              [
+                { id: 'solid', label: 'เส้นทึบ' },
+                { id: 'dashed', label: 'เส้นประ' },
+                { id: 'dotted', label: 'เส้นจุด' },
+              ] as { id: LineStyle; label: string }[]
+            ).map((st) => (
+              <button
+                key={st.id}
+                onClick={() => onUpdateEdge(selectedEdge.id, { wireStyle: st.id })}
+                className={`px-2 py-1 rounded text-[10px] border ${
+                  selectedEdge.wireStyle === st.id
+                    ? 'border-sky-400 bg-sky-950/60 text-white'
+                    : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
     );
   }
@@ -354,6 +464,154 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           >
             <Trash2 className="w-4 h-4" />
           </button>
+        </div>
+
+        {/* Node Status & Custom Colors (Existing vs New) */}
+        <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-sky-300 text-[11px]">
+              สถานะงาน &amp; แต่งสีกรอบ
+            </span>
+            <button
+              onClick={() =>
+                onUpdateNode(selectedNode.id, {
+                  status: undefined,
+                  borderColor: undefined,
+                  fillColor: undefined,
+                  borderStyle: undefined,
+                })
+              }
+              className="text-[10px] text-slate-400 hover:text-amber-300"
+            >
+              รีเซ็ตสี
+            </button>
+          </div>
+          <div className="grid grid-cols-3 gap-1">
+            {(
+              [
+                {
+                  id: 'existing',
+                  label: 'ของเดิม (Existing)',
+                  border: '#64748b',
+                  fill: '#f8fafc',
+                  style: 'dashed' as LineStyle,
+                },
+                {
+                  id: 'new',
+                  label: 'ของใหม่ (New)',
+                  border: '#dc2626',
+                  fill: '#fef2f2',
+                  style: 'solid' as LineStyle,
+                },
+                {
+                  id: 'modify',
+                  label: 'ปรับปรุง (Mod)',
+                  border: '#d97706',
+                  fill: '#fffbeb',
+                  style: 'solid' as LineStyle,
+                },
+              ] as {
+                id: WorkStatus;
+                label: string;
+                border: string;
+                fill: string;
+                style: LineStyle;
+              }[]
+            ).map((preset) => (
+              <button
+                key={preset.id}
+                onClick={() =>
+                  onUpdateNode(selectedNode.id, {
+                    status: preset.id,
+                    borderColor: preset.border,
+                    fillColor: preset.fill,
+                    borderStyle: preset.style,
+                  })
+                }
+                className={`px-1.5 py-1 rounded text-[10px] border ${
+                  selectedNode.status === preset.id
+                    ? 'border-sky-400 bg-sky-950/70 text-white font-semibold'
+                    : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          <div>
+            <div className="text-[10px] text-slate-400 mb-1">สีกรอบ (Border)</div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {BORDER_COLOR_SWATCHES.map((sw) => (
+                <button
+                  key={sw.color}
+                  onClick={() => onUpdateNode(selectedNode.id, { borderColor: sw.color })}
+                  title={sw.label}
+                  className={`w-5 h-5 rounded border ${
+                    selectedNode.borderColor === sw.color
+                      ? 'ring-2 ring-sky-400 border-white'
+                      : 'border-slate-600'
+                  }`}
+                  style={{ backgroundColor: sw.color }}
+                />
+              ))}
+              <input
+                type="color"
+                value={selectedNode.borderColor ?? '#0f172a'}
+                onChange={(e) => onUpdateNode(selectedNode.id, { borderColor: e.target.value })}
+                className="w-6 h-5 p-0 bg-transparent border border-slate-600 rounded cursor-pointer"
+                title="เลือกสีกรอบเอง"
+              />
+            </div>
+          </div>
+
+          <div>
+            <div className="text-[10px] text-slate-400 mb-1">สีพื้นหลัง (Fill)</div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {FILL_COLOR_SWATCHES.map((sw) => (
+                <button
+                  key={sw.color}
+                  onClick={() => onUpdateNode(selectedNode.id, { fillColor: sw.color })}
+                  title={sw.label}
+                  className={`w-5 h-5 rounded border ${
+                    selectedNode.fillColor === sw.color
+                      ? 'ring-2 ring-sky-400 border-sky-400'
+                      : 'border-slate-600'
+                  }`}
+                  style={{ backgroundColor: sw.color }}
+                />
+              ))}
+              <input
+                type="color"
+                value={selectedNode.fillColor ?? '#ffffff'}
+                onChange={(e) => onUpdateNode(selectedNode.id, { fillColor: e.target.value })}
+                className="w-6 h-5 p-0 bg-transparent border border-slate-600 rounded cursor-pointer"
+                title="เลือกสีพื้นหลังเอง"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1">
+            {(
+              [
+                { id: 'solid', label: 'กรอบทึบ' },
+                { id: 'dashed', label: 'กรอบประ' },
+                { id: 'dotted', label: 'กรอบจุด' },
+              ] as { id: LineStyle; label: string }[]
+            ).map((st) => (
+              <button
+                key={st.id}
+                onClick={() => onUpdateNode(selectedNode.id, { borderStyle: st.id })}
+                className={`px-2 py-1 rounded text-[10px] border ${
+                  selectedNode.borderStyle === st.id
+                    ? 'border-sky-400 bg-sky-950/70 text-white'
+                    : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="space-y-2.5">

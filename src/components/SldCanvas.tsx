@@ -46,6 +46,10 @@ interface SldCanvasProps {
   onPasteClipboard?: () => void;
   onDuplicateSelected?: () => void;
   onDeleteSelected?: () => void;
+  onUpdateNodesStyle?: (
+    ids: string[],
+    patch: Partial<Pick<SldNode, 'status' | 'borderColor' | 'fillColor' | 'borderStyle'>>
+  ) => void;
   onUpdateEdgeRoute: (
     id: string,
     patch: { midOffsetY?: number; fromOffsetX?: number; toOffsetX?: number; cbPosRatio?: number }
@@ -77,6 +81,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   onPasteClipboard,
   onDuplicateSelected,
   onDeleteSelected,
+  onUpdateNodesStyle,
   onUpdateEdgeRoute,
   onConnectNodes,
   svgRef: externalSvgRef,
@@ -945,6 +950,53 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
               ลบ
             </button>
           )}
+          {onUpdateNodesStyle && (
+            <>
+              <div className="w-px h-4 bg-slate-700" />
+              <button
+                onClick={() =>
+                  onUpdateNodesStyle(selectedNodeIds, {
+                    status: 'existing',
+                    borderColor: '#64748b',
+                    fillColor: '#f8fafc',
+                    borderStyle: 'dashed',
+                  })
+                }
+                className="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 text-slate-200 text-[11px]"
+                title="กำหนดที่เลือกเป็นของเดิม (Existing)"
+              >
+                Existing
+              </button>
+              <button
+                onClick={() =>
+                  onUpdateNodesStyle(selectedNodeIds, {
+                    status: 'new',
+                    borderColor: '#dc2626',
+                    fillColor: '#fef2f2',
+                    borderStyle: 'solid',
+                  })
+                }
+                className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-medium"
+                title="กำหนดที่เลือกเป็นของใหม่ (New)"
+              >
+                New
+              </button>
+              <button
+                onClick={() =>
+                  onUpdateNodesStyle(selectedNodeIds, {
+                    status: undefined,
+                    borderColor: undefined,
+                    fillColor: undefined,
+                    borderStyle: undefined,
+                  })
+                }
+                className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-400 text-[11px]"
+                title="รีเซ็ตสีที่เลือก"
+              >
+                รีเซ็ตสี
+              </button>
+            </>
+          )}
           <span className="text-[10px] text-slate-400 pl-1 hidden sm:inline">
             ลากเพื่อย้ายพร้อมกัน · Shift+คลิก/ลากกรอบ เลือกเพิ่ม
           </span>
@@ -1129,13 +1181,33 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
             const calc = circuitMap.get(edge.id);
             const isSelected = selectedEdgeId === edge.id;
             const isFail = calc && !calc.checks.overallOk;
+            const statusColor =
+              edge.status === 'existing'
+                ? '#64748b'
+                : edge.status === 'new'
+                ? '#dc2626'
+                : edge.status === 'modify'
+                ? '#d97706'
+                : undefined;
             const strokeColor = isSelected
               ? th.accent
-              : isFail
-              ? th.fail
-              : edge.cb.normalState === 'NO'
-              ? th.tieWire
-              : th.wire;
+              : edge.wireColor ??
+                statusColor ??
+                (isFail
+                  ? th.fail
+                  : edge.cb.normalState === 'NO'
+                  ? th.tieWire
+                  : th.wire);
+            const edgeDash =
+              edge.wireStyle === 'dashed'
+                ? '6 4'
+                : edge.wireStyle === 'dotted'
+                ? '2 3'
+                : edge.wireStyle === 'solid'
+                ? undefined
+                : edge.status === 'existing' || edge.cb.normalState === 'NO'
+                ? '6 4'
+                : undefined;
 
             const cbX = isTie ? (x1 + x2) / 2 : x2;
             const ratio = edge.cbPosRatio ?? 0.42;
@@ -1161,8 +1233,8 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   d={pathD}
                   fill="none"
                   stroke={strokeColor}
-                  strokeWidth={isSelected ? 2.4 : 1.5}
-                  strokeDasharray={edge.cb.normalState === 'NO' ? '6 4' : undefined}
+                  strokeWidth={isSelected ? 2.4 : edge.status === 'new' ? 2 : 1.5}
+                  strokeDasharray={edgeDash}
                 />
 
                 {/* Draggable Wire Handles when edge is selected */}
@@ -1330,11 +1402,38 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
             const isConnectSrc = connectSourceId === node.id;
             const busInfo = analysis.buses[node.id];
 
+            const statusBorder =
+              node.status === 'existing'
+                ? '#64748b'
+                : node.status === 'new'
+                ? '#dc2626'
+                : node.status === 'modify'
+                ? '#d97706'
+                : undefined;
             const borderColor = isConnectSrc
               ? th.tieWire
               : isSelected
               ? th.accent
-              : th.border;
+              : node.borderColor ?? statusBorder ?? th.border;
+            const nodeFill = node.fillColor ?? th.boxBg;
+            const nodeDash =
+              node.borderStyle === 'dashed'
+                ? '6 3'
+                : node.borderStyle === 'dotted'
+                ? '2 3'
+                : node.borderStyle === 'solid'
+                ? undefined
+                : node.status === 'existing'
+                ? '6 3'
+                : undefined;
+            const statusBadge =
+              node.status === 'existing'
+                ? { text: 'EXISTING', bg: '#64748b', fg: '#ffffff' }
+                : node.status === 'new'
+                ? { text: 'NEW', bg: '#dc2626', fg: '#ffffff' }
+                : node.status === 'modify'
+                ? { text: 'MOD', bg: '#d97706', fg: '#ffffff' }
+                : null;
 
             return (
               <g
@@ -1391,10 +1490,33 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   width={node.width}
                   height={node.height}
                   rx={3}
-                  fill={th.boxBg}
+                  fill={nodeFill}
                   stroke={borderColor}
-                  strokeWidth={isSelected || isConnectSrc ? 2.4 : 1.3}
+                  strokeWidth={isSelected || isConnectSrc ? 2.4 : node.status === 'new' ? 2 : 1.3}
+                  strokeDasharray={nodeDash}
                 />
+                {statusBadge && (
+                  <g transform="translate(4, -7)">
+                    <rect
+                      x={0}
+                      y={0}
+                      width={statusBadge.text.length * 5.2 + 8}
+                      height={12}
+                      rx={2}
+                      fill={node.borderColor ?? statusBadge.bg}
+                    />
+                    <text
+                      x={(statusBadge.text.length * 5.2 + 8) / 2}
+                      y={8.5}
+                      textAnchor="middle"
+                      fill={statusBadge.fg}
+                      fontSize={6.8}
+                      fontWeight="bold"
+                    >
+                      {statusBadge.text}
+                    </text>
+                  </g>
+                )}
                 {renderNodeSymbol(node)}
                 <text
                   x={node.width / 2}

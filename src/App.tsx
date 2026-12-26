@@ -619,6 +619,19 @@ export function App() {
     selectedNodeIds,
   ]);
 
+  const handleUpdateNodesStyle = useCallback(
+    (
+      ids: string[],
+      patch: Partial<Pick<SldNode, 'status' | 'borderColor' | 'fillColor' | 'borderStyle'>>
+    ) => {
+      const idSet = new Set(ids);
+      setNodes((prev) =>
+        prev.map((n) => (idSet.has(n.id) ? { ...n, ...patch } : n))
+      );
+    },
+    []
+  );
+
   const loadParsedProject = (text: string, filename: string, handle: FileSystemFileHandleLike | null) => {
     try {
       const parsed = JSON.parse(text);
@@ -1039,6 +1052,7 @@ export function App() {
                 onPasteClipboard={handlePasteClipboard}
                 onDuplicateSelected={handleDuplicateSelected}
                 onDeleteSelected={handleDeleteSelectedNodes}
+                onUpdateNodesStyle={handleUpdateNodesStyle}
                 onResizeNode={(id, width, height) =>
                   setNodes((prev) =>
                     prev.map((n) => (n.id === id ? { ...n, width, height } : n))

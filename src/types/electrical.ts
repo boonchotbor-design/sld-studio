@@ -131,6 +131,9 @@ export interface PanelBreakerItem {
   targetLabel: string;
 }
 
+export type WorkStatus = 'existing' | 'new' | 'modify';
+export type LineStyle = 'solid' | 'dashed' | 'dotted';
+
 export interface SldNode {
   id: string;
   type: NodeCategory;
@@ -140,6 +143,10 @@ export interface SldNode {
   y: number;
   width: number;
   height: number;
+  status?: WorkStatus;
+  borderColor?: string;
+  fillColor?: string;
+  borderStyle?: LineStyle;
   props: NodeProps;
 }
 
@@ -183,6 +190,9 @@ export interface SldEdge {
   fromOffsetX?: number;
   toOffsetX?: number;
   cbPosRatio?: number;
+  status?: WorkStatus;
+  wireColor?: string;
+  wireStyle?: LineStyle;
   cb: BreakerSpec;
   cable: CableSpec;
 }
