@@ -1,8 +1,9 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BoxSelect,
   CheckCircle2,
+  ChevronDown,
   ClipboardPaste,
   Copy,
   CopyPlus,
@@ -92,6 +93,8 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   const [zoom, setZoom] = useState(0.76);
   const [pan, setPan] = useState({ x: 16, y: 12 });
   const [cadWhite, setCadWhite] = useState(true);
+  const [printMenuOpen, setPrintMenuOpen] = useState(false);
+  const [printScope, setPrintScope] = useState<'with_title' | 'diagram_only' | null>(null);
   const [isSelectBoxMode, setIsSelectBoxMode] = useState(false);
   const [marquee, setMarquee] = useState<{
     startX: number;
@@ -146,8 +149,9 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   );
   const nodeMap = new Map<string, SldNode>(nodes.map((n) => [n.id, n]));
 
-  // Theme tokens: AIS CAD White vs Dark Studio
-  const th = cadWhite
+  // Theme tokens: AIS CAD White vs Dark Studio (force white when printing)
+  const effectiveCadWhite = printScope !== null ? true : cadWhite;
+  const th = effectiveCadWhite
     ? {
         bg: '#ffffff',
         grid: '#e2e8f0',
@@ -199,6 +203,21 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   const titleH = frameH - sheetMargin * 2;
   const bottomStripY = frameH - sheetMargin - 80;
   const bottomStripW = Math.max(300, titleX - sheetMargin * 2);
+  const innerFrameW = Math.max(400, titleX - sheetMargin);
+  const innerFrameH = Math.max(300, bottomStripY - sheetMargin);
+
+  useEffect(() => {
+    if (!printScope) return;
+    const onAfterPrint = () => setPrintScope(null);
+    window.addEventListener('afterprint', onAfterPrint);
+    const timer = window.setTimeout(() => {
+      window.print();
+    }, 60);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('afterprint', onAfterPrint);
+    };
+  }, [printScope]);
 
   const handleMouseDownCanvas = (e: React.MouseEvent<SVGSVGElement>) => {
     if (e.target === svgRef.current || (e.target as SVGElement).dataset.bg === 'true') {
@@ -827,7 +846,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
       style={{ backgroundColor: th.bg }}
     >
       {/* Canvas Floating Controls */}
-      <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5 bg-slate-900/95 border border-slate-700/80 rounded-lg px-2 py-1.5 shadow-lg backdrop-blur">
+      <div className="no-print absolute top-3 right-3 z-20 flex items-center gap-1.5 bg-slate-900/95 border border-slate-700/80 rounded-lg px-2 py-1.5 shadow-lg backdrop-blur">
         <button
           onClick={() => setIsSelectBoxMode((v) => !v)}
           className={`flex items-center gap-1 px-2 py-1 text-xs font-medium rounded ${
@@ -886,18 +905,53 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
           <Download className="w-3.5 h-3.5" />
           SVG
         </button>
-        <button
-          onClick={() => window.print()}
-          className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-950/60 rounded"
-          title="พิมพ์แบบ SLD (PDF A3/A4)"
-        >
-          <Printer className="w-3.5 h-3.5" />
-          Print PDF
-        </button>
+        <div className="relative">
+          <button
+            onClick={() => setPrintMenuOpen((v) => !v)}
+            className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-950/60 rounded"
+            title="พิมพ์แบบ / บันทึก PDF (เลือกทั้งกรอบ หรือ เฉพาะในกรอบไม่รวม Title)"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            Print PDF
+            <ChevronDown className="w-3 h-3" />
+          </button>
+          {printMenuOpen && (
+            <div className="absolute right-0 mt-1.5 w-60 bg-slate-900 border border-slate-700 rounded-lg shadow-2xl py-1 z-30">
+              <button
+                onClick={() => {
+                  setPrintMenuOpen(false);
+                  setPrintScope('with_title');
+                }}
+                className="w-full text-left px-3 py-2 text-xs text-slate-200 hover:bg-slate-800 flex flex-col gap-0.5"
+              >
+                <span className="font-semibold text-emerald-300">
+                  พิมพ์ทั้งกรอบแบบ (รวม Title Box)
+                </span>
+                <span className="text-[10px] text-slate-400">
+                  พอดีหน้ากระดาษพร้อมกรอบและ Title Box
+                </span>
+              </button>
+              <button
+                onClick={() => {
+                  setPrintMenuOpen(false);
+                  setPrintScope('diagram_only');
+                }}
+                className="w-full text-left px-3 py-2 text-xs text-slate-200 hover:bg-slate-800 flex flex-col gap-0.5 border-t border-slate-800"
+              >
+                <span className="font-semibold text-sky-300">
+                  พิมพ์เฉพาะในกรอบ (ไม่รวม Title Box)
+                </span>
+                <span className="text-[10px] text-slate-400">
+                  ตัดกรอบ Title Box และ Symbols/Note ด้านล่างออก
+                </span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {isConnectMode && (
-        <div className="absolute top-3 left-3 z-20 bg-amber-600 text-white text-xs px-3 py-1.5 rounded-lg shadow">
+        <div className="no-print absolute top-3 left-3 z-20 bg-amber-600 text-white text-xs px-3 py-1.5 rounded-lg shadow">
           {connectSourceId
             ? `โหมดเดินสาย: คลิกที่อุปกรณ์ปลายทางเพื่อเชื่อมจาก "${nodeMap.get(connectSourceId)?.label}"`
             : 'โหมดเดินสาย: คลิกที่อุปกรณ์ต้นทาง (เช่น TR, MDP, EDP, DB)'}
@@ -905,7 +959,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
       )}
 
       {selectedNodeIds.length > 0 && !selectedTitleBlock && (
-        <div className="absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-1.5 bg-slate-900/95 border border-sky-500/60 rounded-lg px-2.5 py-1.5 shadow-xl backdrop-blur text-xs text-slate-200">
+        <div className="no-print absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-1.5 bg-slate-900/95 border border-sky-500/60 rounded-lg px-2.5 py-1.5 shadow-xl backdrop-blur text-xs text-slate-200">
           <span className="font-semibold text-sky-300 px-1">
             เลือก {selectedNodeIds.length} รายการ
           </span>
@@ -1004,7 +1058,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
       )}
 
       {selectedTitleBlock && onUpdateMeta && (
-        <div className="absolute bottom-3 right-3 z-20 flex flex-wrap items-center gap-2 bg-slate-900/95 border border-sky-500/60 rounded-lg px-3 py-2 shadow-xl backdrop-blur text-xs text-slate-200">
+        <div className="no-print absolute bottom-3 right-3 z-20 flex flex-wrap items-center gap-2 bg-slate-900/95 border border-sky-500/60 rounded-lg px-3 py-2 shadow-xl backdrop-blur text-xs text-slate-200">
           <span className="font-semibold text-sky-300">Title Box:</span>
           <div className="flex items-center gap-1">
             <span className="text-[11px] text-slate-400">กว้าง</span>
@@ -1110,6 +1164,14 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
       <svg
         ref={svgRef}
         className="w-full h-full cursor-grab active:cursor-grabbing"
+        viewBox={
+          printScope === 'diagram_only'
+            ? `0 0 ${innerFrameW} ${innerFrameH}`
+            : printScope === 'with_title'
+            ? `0 0 ${frameW} ${frameH}`
+            : undefined
+        }
+        preserveAspectRatio={printScope ? 'xMidYMid meet' : undefined}
         onMouseDown={handleMouseDownCanvas}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
@@ -1121,19 +1183,27 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
           </pattern>
         </defs>
 
-        <rect data-bg="true" width="100%" height="100%" fill="url(#sld-grid)" />
+        {!printScope && (
+          <rect data-bg="true" width="100%" height="100%" fill="url(#sld-grid)" />
+        )}
 
-        <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
+        <g
+          transform={
+            printScope
+              ? 'translate(0, 0) scale(1)'
+              : `translate(${pan.x}, ${pan.y}) scale(${zoom})`
+          }
+        >
           {/* Main Outer Drawing Frame (AIS / SNB Landscape Sheet) */}
           <rect
             data-bg="true"
             x={0}
             y={0}
-            width={frameW}
-            height={frameH}
+            width={printScope === 'diagram_only' ? innerFrameW : frameW}
+            height={printScope === 'diagram_only' ? innerFrameH : frameH}
             fill="none"
-            stroke={selectedTitleBlock ? th.accent : th.border}
-            strokeWidth={selectedTitleBlock ? 2.4 : 2}
+            stroke={!printScope && selectedTitleBlock ? th.accent : th.border}
+            strokeWidth={!printScope && selectedTitleBlock ? 2.4 : 2}
           />
 
           {/* Edges (Feeders & Circuits) */}
@@ -1652,7 +1722,8 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
             />
           )}
 
-          {/* Bottom SYMBOLS & NOTES Strip (AIS Consultant Standard with Vector Symbols) */}
+          {/* Bottom SYMBOLS & NOTES Strip (hidden when printing diagram_only) */}
+          {printScope !== 'diagram_only' && (
           <g transform={`translate(${sheetMargin}, ${bottomStripY})`}>
             <defs>
               <clipPath id="bottom-strip-clip">
@@ -1732,8 +1803,10 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
             </text>
             </g>
           </g>
+          )}
 
-          {/* Right Vertical Title Block (AIS / SNB Consultant Style) */}
+          {/* Right Vertical Title Block (hidden when printing diagram_only) */}
+          {printScope !== 'diagram_only' && (
           <g
             transform={`translate(${titleX}, ${titleY})`}
             className="cursor-pointer"
@@ -1831,7 +1904,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
             </g>
 
             {/* Left-edge Resize Handle for Title Box Width */}
-            {selectedTitleBlock && (
+            {!printScope && selectedTitleBlock && (
               <rect
                 x={-5}
                 y={titleH / 2 - 22}
@@ -1857,9 +1930,10 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
               />
             )}
           </g>
+          )}
 
           {/* Outer Frame Resize Handles when Title Box / Frame is selected */}
-          {selectedTitleBlock && (
+          {!printScope && selectedTitleBlock && (
             <g>
               <rect
                 x={frameW - 5}
