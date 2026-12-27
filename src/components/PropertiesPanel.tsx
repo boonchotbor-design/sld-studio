@@ -355,6 +355,55 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           </div>
         </div>
 
+        {/* Label Position */}
+        <div className="space-y-1.5 pt-2.5 border-t border-slate-800">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-slate-300">ตำแหน่งป้ายข้อความ &amp; CB</span>
+            <button
+              onClick={() =>
+                onUpdateEdge(selectedEdge.id, {
+                  labelOffsetX: 0,
+                  labelOffsetY: 0,
+                  cbPosRatio: 0.42,
+                })
+              }
+              className="text-[10px] text-slate-400 hover:text-amber-300"
+            >
+              รีเซ็ตตำแหน่ง
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-[10px] text-slate-400">ขยับซ้าย-ขวา (X)</label>
+              <input
+                type="number"
+                step={5}
+                value={selectedEdge.labelOffsetX ?? 0}
+                onChange={(e) =>
+                  onUpdateEdge(selectedEdge.id, {
+                    labelOffsetX: Number(e.target.value) || 0,
+                  })
+                }
+                className="w-full mt-0.5 bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] text-slate-400">ขยับขึ้น-ลง (Y)</label>
+              <input
+                type="number"
+                step={5}
+                value={selectedEdge.labelOffsetY ?? 0}
+                onChange={(e) =>
+                  onUpdateEdge(selectedEdge.id, {
+                    labelOffsetY: Number(e.target.value) || 0,
+                  })
+                }
+                className="w-full mt-0.5 bg-slate-900 border border-slate-700 rounded px-2 py-1 font-mono"
+              />
+            </div>
+          </div>
+        </div>
+
         {/* Edge Status & Wire Color */}
         <div className="space-y-2 pt-2.5 border-t border-slate-800">
           <div className="flex items-center justify-between">

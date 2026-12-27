@@ -53,7 +53,14 @@ interface SldCanvasProps {
   ) => void;
   onUpdateEdgeRoute: (
     id: string,
-    patch: { midOffsetY?: number; fromOffsetX?: number; toOffsetX?: number; cbPosRatio?: number }
+    patch: {
+      midOffsetY?: number;
+      fromOffsetX?: number;
+      toOffsetX?: number;
+      cbPosRatio?: number;
+      labelOffsetX?: number;
+      labelOffsetY?: number;
+    }
   ) => void;
   onConnectNodes: (fromId: string, toId: string) => void;
   svgRef?: React.RefObject<SVGSVGElement | null>;
@@ -127,10 +134,11 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   } | null>(null);
   const [draggingEdge, setDraggingEdge] = useState<{
     id: string;
-    mode: 'mid' | 'fromX' | 'toX' | 'cb';
+    mode: 'mid' | 'fromX' | 'toX' | 'cb' | 'label';
     startX: number;
     startY: number;
     origVal: number;
+    origValY?: number;
     y1: number;
     y2: number;
     midY: number;
@@ -299,6 +307,15 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
         const dx = pt.x - draggingEdge.startX;
         const snapped = Math.round((draggingEdge.origVal + dx) / 5) * 5;
         onUpdateEdgeRoute(draggingEdge.id, { toOffsetX: snapped });
+      } else if (draggingEdge.mode === 'label') {
+        const dx = pt.x - draggingEdge.startX;
+        const dy = pt.y - draggingEdge.startY;
+        const snappedX = Math.round((draggingEdge.origVal + dx) / 5) * 5;
+        const snappedY = Math.round(((draggingEdge.origValY ?? 0) + dy) / 5) * 5;
+        onUpdateEdgeRoute(draggingEdge.id, {
+          labelOffsetX: snappedX,
+          labelOffsetY: snappedY,
+        });
       } else {
         const span = draggingEdge.y2 - draggingEdge.midY;
         const ratio =
@@ -1395,10 +1412,13 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                 {/* Authentic AIS Draw-out ACB / MCCB / LBS Symbol (draggable vertically along leg) */}
                 <g
                   transform={`translate(${cbX}, ${cbY})`}
-                  className={isSelected && !isTie ? 'cursor-ns-resize' : 'cursor-pointer'}
+                  className={!isTie ? 'cursor-ns-resize' : 'cursor-pointer'}
                   onMouseDown={(e) => {
-                    if (!isSelected || isTie) return;
+                    if (isTie) return;
                     e.stopPropagation();
+                    onSelectEdge(edge.id);
+                    onSelectNode(null);
+                    onSelectTitleBlock?.(false);
                     const pt = toCanvasCoords(e.clientX, e.clientY);
                     setDraggingEdge({
                       id: edge.id,
@@ -1441,26 +1461,87 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   </text>
                 </g>
 
-                {/* Feeder Annotation */}
-                {calc ? (
-                  <g transform={`translate(${cbX + 12}, ${cbY - 3})`}>
-                    <text fill={th.textMain} fontSize={9} fontWeight="700">
-                      {edge.fdrNo} · {calc.cbDesc}
-                    </text>
-                    <text y={10.5} fill={th.textSub} fontSize={8}>
-                      {calc.cableDesc} · {calc.racewayDesc} · {calc.lengthM}m · VD {calc.vdPercent.toFixed(2)}%
-                    </text>
-                  </g>
-                ) : (
-                  <g transform={`translate(${cbX + 12}, ${cbY - 3})`}>
-                    <text fill={th.textMain} fontSize={9} fontWeight="700">
-                      {edge.label ?? `${edge.fdrNo} · ${edge.cb.type} ${edge.cb.ratingA}A ${edge.cb.poles}P (${edge.cb.normalState})`}
-                    </text>
-                    <text y={10.5} fill={th.textSub} fontSize={8}>
-                      {edge.cable.type} {edge.cable.coresPerRun * edge.cable.parallelRuns}×{edge.cable.sizeMm2} + G{edge.cable.groundSizeMm2} · {edge.cable.racewayType === 'NONE' ? '-' : `${edge.cable.racewaySize} ${edge.cable.racewayType}`} · {edge.cable.lengthM}m
-                    </text>
-                  </g>
-                )}
+                {/* Feeder Annotation (draggable freely in X/Y to avoid overlaps) */}
+                {(() => {
+                  const lblOffX = edge.labelOffsetX ?? 0;
+                  const lblOffY = edge.labelOffsetY ?? 0;
+                  const lblX = cbX + 12 + lblOffX;
+                  const lblY = cbY - 3 + lblOffY;
+                  const isMoved = Math.abs(lblOffX) > 4 || Math.abs(lblOffY) > 4;
+                  const titleText = calc
+                    ? `${edge.fdrNo} · ${calc.cbDesc}`
+                    : edge.label ??
+                      `${edge.fdrNo} · ${edge.cb.type} ${edge.cb.ratingA}A ${edge.cb.poles}P (${edge.cb.normalState})`;
+                  const subText = calc
+                    ? `${calc.cableDesc} · ${calc.racewayDesc} · ${calc.lengthM}m · VD ${calc.vdPercent.toFixed(2)}%`
+                    : `${edge.cable.type} ${edge.cable.coresPerRun * edge.cable.parallelRuns}×${edge.cable.sizeMm2} + G${edge.cable.groundSizeMm2} · ${edge.cable.racewayType === 'NONE' ? '-' : `${edge.cable.racewaySize} ${edge.cable.racewayType}`} · ${edge.cable.lengthM}m`;
+                  const estW = Math.max(titleText.length * 5.2, subText.length * 4.3) + 10;
+
+                  return (
+                    <>
+                      {isMoved && (
+                        <line
+                          x1={cbX}
+                          y1={cbY}
+                          x2={lblX - 2}
+                          y2={lblY + 3}
+                          stroke={isSelected ? th.accent : th.textSub}
+                          strokeWidth={0.9}
+                          strokeDasharray="3 2"
+                          opacity={isSelected ? 0.9 : 0.45}
+                          pointerEvents="none"
+                        />
+                      )}
+                      <g
+                        transform={`translate(${lblX}, ${lblY})`}
+                        className="cursor-move"
+                        onMouseDown={(e) => {
+                          e.stopPropagation();
+                          onSelectEdge(edge.id);
+                          onSelectNode(null);
+                          onSelectTitleBlock?.(false);
+                          const pt = toCanvasCoords(e.clientX, e.clientY);
+                          setDraggingEdge({
+                            id: edge.id,
+                            mode: 'label',
+                            startX: pt.x,
+                            startY: pt.y,
+                            origVal: lblOffX,
+                            origValY: lblOffY,
+                            y1,
+                            y2,
+                            midY,
+                            fromBoxCenter: from.x + from.width / 2,
+                            toBoxCenter: to.x + to.width / 2,
+                          });
+                        }}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                          onUpdateEdgeRoute(edge.id, { labelOffsetX: 0, labelOffsetY: 0 });
+                        }}
+                      >
+                        <rect
+                          x={-4}
+                          y={-10}
+                          width={estW}
+                          height={25}
+                          rx={3}
+                          fill={th.boxBg}
+                          fillOpacity={0.92}
+                          stroke={isSelected ? th.accent : 'transparent'}
+                          strokeWidth={isSelected ? 1 : 0}
+                          strokeDasharray={isSelected ? '3 2' : undefined}
+                        />
+                        <text fill={th.textMain} fontSize={9} fontWeight="700">
+                          {titleText}
+                        </text>
+                        <text y={10.5} fill={th.textSub} fontSize={8}>
+                          {subText}
+                        </text>
+                      </g>
+                    </>
+                  );
+                })()}
               </g>
             );
           })}

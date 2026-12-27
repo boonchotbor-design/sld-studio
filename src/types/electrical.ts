@@ -190,6 +190,8 @@ export interface SldEdge {
   fromOffsetX?: number;
   toOffsetX?: number;
   cbPosRatio?: number;
+  labelOffsetX?: number;
+  labelOffsetY?: number;
   status?: WorkStatus;
   wireColor?: string;
   wireStyle?: LineStyle;
