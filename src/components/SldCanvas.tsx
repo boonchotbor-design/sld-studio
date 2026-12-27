@@ -35,6 +35,7 @@ interface SldCanvasProps {
   selectedTitleBlock?: boolean;
   connectSourceId: string | null;
   isConnectMode: boolean;
+  isPolylineMode?: boolean;
   onSelectNode: (id: string | null) => void;
   onSelectNodes?: (ids: string[]) => void;
   onSelectEdge: (id: string | null) => void;
@@ -60,9 +61,10 @@ interface SldCanvasProps {
       cbPosRatio?: number;
       labelOffsetX?: number;
       labelOffsetY?: number;
+      waypoints?: { x: number; y: number }[];
     }
   ) => void;
-  onConnectNodes: (fromId: string, toId: string) => void;
+  onConnectNodes: (fromId: string, toId: string, waypoints?: { x: number; y: number }[]) => void;
   svgRef?: React.RefObject<SVGSVGElement | null>;
 }
 
@@ -77,6 +79,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   selectedTitleBlock = false,
   connectSourceId,
   isConnectMode,
+  isPolylineMode = false,
   onSelectNode,
   onSelectNodes,
   onSelectEdge,
@@ -150,6 +153,19 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
     startY: number;
     origX: number;
     origY: number;
+  } | null>(null);
+  const [polyOrtho, setPolyOrtho] = useState(true);
+  const [polyDraft, setPolyDraft] = useState<{
+    sourceNodeId: string | null;
+    anchor: { x: number; y: number };
+    points: { x: number; y: number }[];
+    cursor: { x: number; y: number } | null;
+  } | null>(null);
+  const [selectedPolylineId, setSelectedPolylineId] = useState<string | null>(null);
+  const [draggingPolyVertex, setDraggingPolyVertex] = useState<{
+    kind: 'edge' | 'free';
+    id: string;
+    index: number;
   } | null>(null);
 
   const circuitMap = new Map<string, CircuitCalcResult>(
@@ -227,8 +243,112 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
     };
   }, [printScope]);
 
+  useEffect(() => {
+    if (!isPolylineMode) {
+      setPolyDraft(null);
+    }
+  }, [isPolylineMode]);
+
+  const snapPolyPoint = (
+    raw: { x: number; y: number },
+    lastPt: { x: number; y: number } | null,
+    shiftFree: boolean
+  ) => {
+    const sx = Math.round(raw.x / 10) * 10;
+    const sy = Math.round(raw.y / 10) * 10;
+    if (!lastPt || !polyOrtho || shiftFree) {
+      return { x: sx, y: sy };
+    }
+    const dx = Math.abs(sx - lastPt.x);
+    const dy = Math.abs(sy - lastPt.y);
+    return dx >= dy ? { x: sx, y: lastPt.y } : { x: lastPt.x, y: sy };
+  };
+
+  const finishFreePolyline = () => {
+    if (!polyDraft) return;
+    const allPts = polyDraft.sourceNodeId
+      ? [polyDraft.anchor, ...polyDraft.points]
+      : polyDraft.points;
+    if (allPts.length >= 2 && onUpdateMeta) {
+      const nextPoly = {
+        id: `poly-${Date.now().toString(36)}`,
+        points: allPts,
+        color: '#0f172a',
+        style: 'solid' as const,
+        width: 1.6,
+      };
+      onUpdateMeta({ polylines: [...(meta.polylines ?? []), nextPoly] });
+      setSelectedPolylineId(nextPoly.id);
+    }
+    setPolyDraft(null);
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (polyDraft) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setPolyDraft(null);
+        } else if (e.key === 'Backspace' || e.key.toLowerCase() === 'z') {
+          e.preventDefault();
+          setPolyDraft((prev) => {
+            if (!prev) return null;
+            if (prev.points.length === 0) return null;
+            const nextPts = prev.points.slice(0, -1);
+            if (!prev.sourceNodeId && nextPts.length === 0) return null;
+            return { ...prev, points: nextPts };
+          });
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          finishFreePolyline();
+        }
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedPolylineId && onUpdateMeta) {
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
+        ) {
+          return;
+        }
+        e.preventDefault();
+        onUpdateMeta({
+          polylines: (meta.polylines ?? []).filter((p) => p.id !== selectedPolylineId),
+        });
+        setSelectedPolylineId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   const handleMouseDownCanvas = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (isPolylineMode && e.button === 0) {
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      if (!polyDraft) {
+        const snapped = snapPolyPoint(pt, null, e.shiftKey);
+        setPolyDraft({
+          sourceNodeId: null,
+          anchor: snapped,
+          points: [snapped],
+          cursor: snapped,
+        });
+      } else {
+        const lastPt =
+          polyDraft.points.length > 0
+            ? polyDraft.points[polyDraft.points.length - 1]
+            : polyDraft.anchor;
+        const snapped = snapPolyPoint(pt, lastPt, e.shiftKey);
+        setPolyDraft((prev) =>
+          prev ? { ...prev, points: [...prev.points, snapped], cursor: snapped } : null
+        );
+      }
+      return;
+    }
+
     if (e.target === svgRef.current || (e.target as SVGElement).dataset.bg === 'true') {
+      setSelectedPolylineId(null);
       if (isSelectBoxMode || e.shiftKey) {
         const pt = toCanvasCoords(e.clientX, e.clientY);
         onSelectEdge(null);
@@ -256,6 +376,43 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   };
 
   const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (isPolylineMode && polyDraft) {
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      const lastPt =
+        polyDraft.points.length > 0
+          ? polyDraft.points[polyDraft.points.length - 1]
+          : polyDraft.anchor;
+      const snapped = snapPolyPoint(pt, lastPt, e.shiftKey);
+      setPolyDraft((prev) => (prev ? { ...prev, cursor: snapped } : null));
+      return;
+    }
+    if (draggingPolyVertex) {
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      const sx = Math.round(pt.x / 10) * 10;
+      const sy = Math.round(pt.y / 10) * 10;
+      if (draggingPolyVertex.kind === 'edge') {
+        const edge = edges.find((ed) => ed.id === draggingPolyVertex.id);
+        if (edge?.waypoints) {
+          const next = edge.waypoints.map((p, idx) =>
+            idx === draggingPolyVertex.index ? { x: sx, y: sy } : p
+          );
+          onUpdateEdgeRoute(edge.id, { waypoints: next });
+        }
+      } else if (draggingPolyVertex.kind === 'free' && onUpdateMeta) {
+        const nextPolys = (meta.polylines ?? []).map((pl) =>
+          pl.id === draggingPolyVertex.id
+            ? {
+                ...pl,
+                points: pl.points.map((p, idx) =>
+                  idx === draggingPolyVertex.index ? { x: sx, y: sy } : p
+                ),
+              }
+            : pl
+        );
+        onUpdateMeta({ polylines: nextPolys });
+      }
+      return;
+    }
     if (marquee) {
       const pt = toCanvasCoords(e.clientX, e.clientY);
       setMarquee((prev) => (prev ? { ...prev, currX: pt.x, currY: pt.y } : null));
@@ -377,6 +534,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
     setResizingNode(null);
     setResizingTitle(null);
     setDraggingEdge(null);
+    setDraggingPolyVertex(null);
     setIsPanning(null);
   };
 
@@ -1054,6 +1212,94 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
         </div>
       )}
 
+      {isPolylineMode && (
+        <div className="no-print print:hidden absolute top-3 left-3 z-20 flex flex-wrap items-center gap-2 bg-sky-700/95 border border-sky-400/60 text-white text-xs px-3 py-1.5 rounded-lg shadow-lg">
+          <span>
+            {polyDraft
+              ? polyDraft.sourceNodeId
+                ? `Polyline (${polyDraft.points.length} จุด): คลิกจุดหักมุมต่อเนื่อง → คลิกอุปกรณ์ปลายทางเพื่อเชื่อม (Enter/ดับเบิลคลิก = เส้นอิสระ)`
+                : `Polyline (${polyDraft.points.length} จุด): คลิกจุดต่อไปต่อเนื่อง · Enter / ดับเบิลคลิก เพื่อจบ`
+              : 'โหมด Polyline (AutoCAD): คลิกอุปกรณ์ต้นทาง หรือคลิกพื้นที่ว่างเพื่อเริ่มวาดเส้น'}
+          </span>
+          <button
+            onClick={() => setPolyOrtho((v) => !v)}
+            className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+              polyOrtho ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'
+            }`}
+            title="ล็อกมุมฉาก 90° (กด Shift ค้างเพื่อลากอิสระชั่วคราว)"
+          >
+            {polyOrtho ? 'Ortho 90°: ON' : 'Ortho: OFF'}
+          </button>
+          {polyDraft && (
+            <>
+              <button
+                onClick={finishFreePolyline}
+                className="px-2 py-0.5 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-[11px]"
+              >
+                จบเส้น (Enter)
+              </button>
+              <button
+                onClick={() => setPolyDraft(null)}
+                className="px-2 py-0.5 rounded bg-slate-900/70 hover:bg-slate-900 text-slate-200 text-[11px]"
+              >
+                ยกเลิก (Esc)
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {selectedPolylineId && onUpdateMeta && !isPolylineMode && (
+        <div className="no-print print:hidden absolute bottom-3 left-3 z-20 flex items-center gap-1.5 bg-slate-900/95 border border-sky-500/60 rounded-lg px-2.5 py-1.5 shadow-xl text-xs text-slate-200">
+          <span className="font-semibold text-sky-300">เส้น Polyline</span>
+          <div className="w-px h-4 bg-slate-700" />
+          {[
+            { label: 'ดำ', color: '#0f172a' },
+            { label: 'New (แดง)', color: '#dc2626' },
+            { label: 'Existing (เทา)', color: '#64748b' },
+          ].map((c) => (
+            <button
+              key={c.color}
+              onClick={() =>
+                onUpdateMeta({
+                  polylines: (meta.polylines ?? []).map((p) =>
+                    p.id === selectedPolylineId ? { ...p, color: c.color } : p
+                  ),
+                })
+              }
+              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px]"
+            >
+              {c.label}
+            </button>
+          ))}
+          <button
+            onClick={() =>
+              onUpdateMeta({
+                polylines: (meta.polylines ?? []).map((p) =>
+                  p.id === selectedPolylineId
+                    ? { ...p, style: p.style === 'dashed' ? 'solid' : 'dashed' }
+                    : p
+                ),
+              })
+            }
+            className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px]"
+          >
+            ทึบ/ประ
+          </button>
+          <button
+            onClick={() => {
+              onUpdateMeta({
+                polylines: (meta.polylines ?? []).filter((p) => p.id !== selectedPolylineId),
+              });
+              setSelectedPolylineId(null);
+            }}
+            className="px-2 py-0.5 rounded bg-rose-950/70 hover:bg-rose-900 text-rose-300 text-[11px]"
+          >
+            ลบเส้น
+          </button>
+        </div>
+      )}
+
       {selectedNodeIds.length > 0 && !selectedTitleBlock && (
         <div className="no-print print:hidden absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-1.5 bg-slate-900/95 border border-sky-500/60 rounded-lg px-2.5 py-1.5 shadow-xl backdrop-blur text-xs text-slate-200">
           <span className="font-semibold text-sky-300 px-1">
@@ -1259,7 +1505,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
 
       <svg
         ref={svgRef}
-        className="w-full h-full cursor-grab active:cursor-grabbing"
+        className={`w-full h-full ${isPolylineMode ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
         viewBox={
           printScope === 'diagram_only'
             ? `0 0 ${innerFrameW} ${innerFrameH}`
@@ -1272,6 +1518,17 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
         onMouseLeave={handleMouseUp}
+        onDoubleClick={() => {
+          if (isPolylineMode && polyDraft) {
+            finishFreePolyline();
+          }
+        }}
+        onContextMenu={(e) => {
+          if (isPolylineMode && polyDraft) {
+            e.preventDefault();
+            setPolyDraft(null);
+          }
+        }}
       >
         <defs>
           <pattern id="sld-grid" width="20" height="20" patternUnits="userSpaceOnUse">
@@ -1340,8 +1597,11 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
             const baseMidY =
               y2 >= y1 + 30 ? (y1 + y2) / 2 : Math.max(y1, y2) + 28;
             const midY = baseMidY + (edge.midOffsetY ?? 0);
+            const hasWaypoints = Boolean(edge.waypoints && edge.waypoints.length > 0);
             const pathD = isTie
               ? `M ${x1} ${y1} L ${x2} ${y2}`
+              : hasWaypoints
+              ? `M ${x1} ${y1} ${edge.waypoints!.map((p) => `L ${p.x} ${p.y}`).join(' ')} L ${x2} ${y2}`
               : `M ${x1} ${y1} L ${x1} ${midY} L ${x2} ${midY} L ${x2} ${y2}`;
 
             const calc = circuitMap.get(edge.id);
@@ -1375,10 +1635,19 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                 ? '6 4'
                 : undefined;
 
-            const cbX = isTie ? (x1 + x2) / 2 : x2;
+            const lastPt = hasWaypoints
+              ? edge.waypoints![edge.waypoints!.length - 1]
+              : { x: x2, y: midY };
             const ratio = edge.cbPosRatio ?? 0.42;
+            const cbX = isTie
+              ? (x1 + x2) / 2
+              : hasWaypoints
+              ? lastPt.x + (x2 - lastPt.x) * ratio
+              : x2;
             const cbY = isTie
               ? y1
+              : hasWaypoints
+              ? lastPt.y + (y2 - lastPt.y) * ratio
               : y2 >= midY + 24
               ? midY + (y2 - midY) * ratio
               : midY - (midY - y2) * ratio;
@@ -1403,8 +1672,37 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   strokeDasharray={edgeDash}
                 />
 
-                {/* Draggable Wire Handles when edge is selected */}
-                {isSelected && !isTie && (
+                {/* Draggable Polyline Vertex Handles when edge has waypoints */}
+                {isSelected && !isTie && hasWaypoints && (
+                  <g>
+                    {edge.waypoints!.map((wp, idx) => (
+                      <rect
+                        key={idx}
+                        x={wp.x - 5}
+                        y={wp.y - 5}
+                        width={10}
+                        height={10}
+                        rx={2}
+                        fill={th.accent}
+                        stroke="#fff"
+                        strokeWidth={1.2}
+                        className="cursor-move"
+                        onMouseDown={(e) => {
+                          e.stopPropagation();
+                          setDraggingPolyVertex({ kind: 'edge', id: edge.id, index: idx });
+                        }}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                          const next = edge.waypoints!.filter((_, i) => i !== idx);
+                          onUpdateEdgeRoute(edge.id, { waypoints: next.length ? next : undefined });
+                        }}
+                      />
+                    ))}
+                  </g>
+                )}
+
+                {/* Draggable Wire Handles when edge is selected (standard auto-route) */}
+                {isSelected && !isTie && !hasWaypoints && (
                   <g>
                     {/* Top X-anchor handle (align with Branch CB) */}
                     <circle
@@ -1728,6 +2026,40 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                 className="cursor-pointer"
                 onMouseDown={(e) => {
                   e.stopPropagation();
+                  if (isPolylineMode) {
+                    if (!polyDraft) {
+                      const anchor = {
+                        x: Math.round((node.x + node.width / 2) / 10) * 10,
+                        y: Math.round((node.y + node.height) / 10) * 10,
+                      };
+                      setPolyDraft({
+                        sourceNodeId: node.id,
+                        anchor,
+                        points: [],
+                        cursor: anchor,
+                      });
+                    } else if (polyDraft.sourceNodeId && polyDraft.sourceNodeId !== node.id) {
+                      onConnectNodes(polyDraft.sourceNodeId, node.id, polyDraft.points);
+                      setPolyDraft(null);
+                    } else if (!polyDraft.sourceNodeId) {
+                      const endPt = {
+                        x: Math.round((node.x + node.width / 2) / 10) * 10,
+                        y: Math.round(node.y / 10) * 10,
+                      };
+                      if (onUpdateMeta) {
+                        const nextPoly = {
+                          id: `poly-${Date.now().toString(36)}`,
+                          points: [...polyDraft.points, endPt],
+                          color: '#0f172a',
+                          style: 'solid' as const,
+                          width: 1.6,
+                        };
+                        onUpdateMeta({ polylines: [...(meta.polylines ?? []), nextPoly] });
+                      }
+                      setPolyDraft(null);
+                    }
+                    return;
+                  }
                   if (isConnectMode) {
                     if (!connectSourceId) {
                       onSelectNode(node.id);
@@ -1922,6 +2254,106 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
               </g>
             );
           })}
+
+          {/* Standalone Free Polylines */}
+          {(meta.polylines ?? []).map((pl) => {
+            const isSelPoly = selectedPolylineId === pl.id;
+            const d = pl.points
+              .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x} ${p.y}`)
+              .join(' ');
+            const dash =
+              pl.style === 'dashed' ? '6 4' : pl.style === 'dotted' ? '2 3' : undefined;
+            return (
+              <g key={pl.id}>
+                <path
+                  d={d}
+                  fill="none"
+                  stroke="transparent"
+                  strokeWidth={12}
+                  className="cursor-pointer"
+                  onMouseDown={(e) => {
+                    e.stopPropagation();
+                    onSelectNode(null);
+                    onSelectEdge(null);
+                    onSelectTitleBlock?.(false);
+                    setSelectedPolylineId(pl.id);
+                  }}
+                />
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={isSelPoly ? th.accent : pl.color ?? th.wire}
+                  strokeWidth={isSelPoly ? 2.4 : pl.width ?? 1.6}
+                  strokeDasharray={dash}
+                  pointerEvents="none"
+                />
+                {isSelPoly &&
+                  pl.points.map((pt, idx) => (
+                    <rect
+                      key={idx}
+                      x={pt.x - 5}
+                      y={pt.y - 5}
+                      width={10}
+                      height={10}
+                      rx={2}
+                      fill={th.accent}
+                      stroke="#fff"
+                      strokeWidth={1.2}
+                      className="cursor-move"
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        setDraggingPolyVertex({ kind: 'free', id: pl.id, index: idx });
+                      }}
+                    />
+                  ))}
+              </g>
+            );
+          })}
+
+          {/* Live AutoCAD Polyline Rubber-Band Preview */}
+          {polyDraft && (() => {
+            const basePts = polyDraft.sourceNodeId
+              ? [polyDraft.anchor, ...polyDraft.points]
+              : polyDraft.points;
+            const previewPts = polyDraft.cursor ? [...basePts, polyDraft.cursor] : basePts;
+            if (previewPts.length === 0) return null;
+            const d = previewPts
+              .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x} ${p.y}`)
+              .join(' ');
+            return (
+              <g pointerEvents="none">
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={th.accent}
+                  strokeWidth={2}
+                  strokeDasharray="6 3"
+                />
+                {basePts.map((pt, idx) => (
+                  <rect
+                    key={idx}
+                    x={pt.x - 4}
+                    y={pt.y - 4}
+                    width={8}
+                    height={8}
+                    fill={th.accent}
+                    stroke="#fff"
+                    strokeWidth={1}
+                  />
+                ))}
+                {polyDraft.cursor && (
+                  <circle
+                    cx={polyDraft.cursor.x}
+                    cy={polyDraft.cursor.y}
+                    r={4}
+                    fill="none"
+                    stroke={th.accent}
+                    strokeWidth={1.5}
+                  />
+                )}
+              </g>
+            );
+          })()}
 
           {/* Marquee Multi-Selection Box */}
           {marquee && (

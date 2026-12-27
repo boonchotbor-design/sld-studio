@@ -365,11 +365,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   labelOffsetX: 0,
                   labelOffsetY: 0,
                   cbPosRatio: 0.42,
+                  waypoints: undefined,
                 })
               }
               className="text-[10px] text-slate-400 hover:text-amber-300"
             >
-              รีเซ็ตตำแหน่ง
+              รีเซ็ตตำแหน่ง/เส้น
             </button>
           </div>
           <div className="grid grid-cols-2 gap-2">

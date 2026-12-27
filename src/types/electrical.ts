@@ -40,6 +40,14 @@ export type LoadKind =
   | 'rectifier'
   | 'general';
 
+export interface FreePolyline {
+  id: string;
+  points: { x: number; y: number }[];
+  color?: string;
+  style?: LineStyle;
+  width?: number;
+}
+
 export interface ProjectMeta {
   id: string;
   projectName: string;
@@ -61,6 +69,7 @@ export interface ProjectMeta {
   frameHeight?: number;
   titleWidth?: number;
   titleFontScale?: number;
+  polylines?: FreePolyline[];
 }
 
 export interface NodeProps {
@@ -194,6 +203,7 @@ export interface SldEdge {
   cbPosRatio?: number;
   labelOffsetX?: number;
   labelOffsetY?: number;
+  waypoints?: { x: number; y: number }[];
   status?: WorkStatus;
   wireColor?: string;
   wireStyle?: LineStyle;

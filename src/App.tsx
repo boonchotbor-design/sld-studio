@@ -23,6 +23,7 @@ import {
   FolderOpen,
   Save,
   SaveAll,
+  Spline,
 } from 'lucide-react';
 import { PROJECT_TEMPLATES } from './data/templates';
 import { analyzeProject } from './engine/eit2564';
@@ -307,6 +308,7 @@ export function App() {
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [selectedTitleBlock, setSelectedTitleBlock] = useState(false);
   const [isConnectMode, setIsConnectMode] = useState(false);
+  const [isPolylineMode, setIsPolylineMode] = useState(false);
   const [connectSourceId, setConnectSourceId] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const clipboardRef = useRef<{
@@ -707,7 +709,11 @@ export function App() {
     setSelectedEdgeId(null);
   };
 
-  const handleConnectNodes = (fromId: string, toId: string) => {
+  const handleConnectNodes = (
+    fromId: string,
+    toId: string,
+    waypoints?: { x: number; y: number }[]
+  ) => {
     const id = `e-${Date.now().toString(36)}`;
     const fdrNo = `F${edges.length + 1}`;
     const toNode = nodes.find((n) => n.id === toId);
@@ -719,6 +725,7 @@ export function App() {
       fdrNo,
       fromId,
       toId,
+      waypoints: waypoints && waypoints.length > 0 ? waypoints : undefined,
       cb: {
         type: needsRcd ? 'RCBO' : 'MCCB',
         ratingA: 32,
@@ -948,34 +955,53 @@ export function App() {
                 <div className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
                   เครื่องมือเขียนแบบ
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-3 gap-1">
                   <button
                     onClick={() => {
                       setIsConnectMode(false);
+                      setIsPolylineMode(false);
                       setConnectSourceId(null);
                     }}
-                    className={`flex items-center justify-center gap-1 py-1.5 rounded text-xs font-medium border ${
-                      !isConnectMode
+                    className={`flex items-center justify-center gap-1 py-1.5 rounded text-[11px] font-medium border ${
+                      !isConnectMode && !isPolylineMode
                         ? 'bg-sky-600 border-sky-500 text-white'
                         : 'bg-slate-950 border-slate-800 text-slate-300 hover:bg-slate-800'
                     }`}
                   >
                     <MousePointer2 className="w-3.5 h-3.5" />
-                    เลือก/ย้าย
+                    เลือก
                   </button>
                   <button
                     onClick={() => {
                       setIsConnectMode((v) => !v);
+                      setIsPolylineMode(false);
                       setConnectSourceId(null);
                     }}
-                    className={`flex items-center justify-center gap-1 py-1.5 rounded text-xs font-medium border ${
+                    className={`flex items-center justify-center gap-1 py-1.5 rounded text-[11px] font-medium border ${
                       isConnectMode
                         ? 'bg-amber-600 border-amber-500 text-white'
                         : 'bg-slate-950 border-slate-800 text-slate-300 hover:bg-slate-800'
                     }`}
+                    title="คลิกต้นทาง → ปลายทาง (เดินสายอัตโนมัติ)"
                   >
                     <Cable className="w-3.5 h-3.5" />
                     เดินสาย
+                  </button>
+                  <button
+                    onClick={() => {
+                      setIsPolylineMode((v) => !v);
+                      setIsConnectMode(false);
+                      setConnectSourceId(null);
+                    }}
+                    className={`flex items-center justify-center gap-1 py-1.5 rounded text-[11px] font-medium border ${
+                      isPolylineMode
+                        ? 'bg-emerald-600 border-emerald-500 text-white'
+                        : 'bg-slate-950 border-slate-800 text-slate-300 hover:bg-slate-800'
+                    }`}
+                    title="วาดเส้น Polyline ต่อเนื่องแบบ AutoCAD"
+                  >
+                    <Spline className="w-3.5 h-3.5" />
+                    Polyline
                   </button>
                 </div>
               </div>
@@ -1024,6 +1050,7 @@ export function App() {
                 selectedTitleBlock={selectedTitleBlock}
                 connectSourceId={connectSourceId}
                 isConnectMode={isConnectMode}
+                isPolylineMode={isPolylineMode}
                 onSelectNode={(id) => {
                   if (isConnectMode && id) {
                     setConnectSourceId(id);
