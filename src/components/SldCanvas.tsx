@@ -1899,16 +1899,12 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   const lblOffX = edge.labelOffsetX ?? 0;
                   const lblOffY = edge.labelOffsetY ?? 0;
                   const lblX = cbX + 12 + lblOffX;
-                  const lblY = cbY - 3 + lblOffY;
+                  const lblY = cbY + lblOffY;
                   const isMoved = Math.abs(lblOffX) > 4 || Math.abs(lblOffY) > 4;
-                  const titleText = calc
-                    ? `${edge.fdrNo} · ${calc.cbDesc}`
-                    : edge.label ??
-                      `${edge.fdrNo} · ${edge.cb.type} ${edge.cb.ratingA}A ${edge.cb.poles}P (${edge.cb.normalState})`;
                   const subText = calc
                     ? `${calc.cableDesc} · ${calc.racewayDesc} · ${calc.lengthM}m · VD ${calc.vdPercent.toFixed(2)}%`
                     : `${edge.cable.type} ${edge.cable.coresPerRun * edge.cable.parallelRuns}×${edge.cable.sizeMm2} + G${edge.cable.groundSizeMm2} · ${edge.cable.racewayType === 'NONE' ? '-' : `${edge.cable.racewaySize} ${edge.cable.racewayType}`} · ${edge.cable.lengthM}m`;
-                  const estW = Math.max(titleText.length * 5.2, subText.length * 4.3) + 10;
+                  const estW = subText.length * 4.5 + 10;
 
                   return (
                     <>
@@ -1917,7 +1913,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                           x1={cbX}
                           y1={cbY}
                           x2={lblX - 2}
-                          y2={lblY + 3}
+                          y2={lblY}
                           stroke={isSelected ? th.accent : th.textSub}
                           strokeWidth={0.9}
                           strokeDasharray="3 2"
@@ -1955,9 +1951,9 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                       >
                         <rect
                           x={-4}
-                          y={-10}
+                          y={-7}
                           width={estW}
-                          height={25}
+                          height={15}
                           rx={3}
                           fill={th.boxBg}
                           fillOpacity={0.92}
@@ -1965,10 +1961,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                           strokeWidth={isSelected ? 1 : 0}
                           strokeDasharray={isSelected ? '3 2' : undefined}
                         />
-                        <text fill={th.textMain} fontSize={9} fontWeight="700">
-                          {titleText}
-                        </text>
-                        <text y={10.5} fill={th.textSub} fontSize={8}>
+                        <text y={3} fill={th.textMain} fontSize={8.2} fontWeight="600">
                           {subText}
                         </text>
                       </g>
