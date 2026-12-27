@@ -629,6 +629,15 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
       const isLoadCenter = n.props.busLayout === 'loadcenter';
       const busY = mainCbs.length > 0 ? 38 : 14;
       const meterText = n.type === 'i_ups' ? 'DPM' : n.type === 'o_ups' ? 'kWh' : 'DM';
+      const resolveBreakerColor = (item: { workStatus?: string; color?: string }) =>
+        item.color ??
+        (item.workStatus === 'existing'
+          ? '#64748b'
+          : item.workStatus === 'new'
+          ? '#dc2626'
+          : item.workStatus === 'modify'
+          ? '#d97706'
+          : stroke);
 
       if (isLoadCenter) {
         const rows = Math.max(1, Math.ceil(branches.length / 2));
@@ -651,16 +660,31 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
             {mainCbs.map((m, idx) => {
               const mSpacing = (n.width - 24) / Math.max(1, mainCbs.length);
               const mx = 12 + mSpacing * idx + mSpacing / 2;
+              const mColor = resolveBreakerColor(m);
+              const mBoxFill =
+                m.workStatus === 'new'
+                  ? '#fef2f2'
+                  : m.workStatus === 'existing'
+                  ? '#f1f5f9'
+                  : th.boxBg;
               return (
                 <g key={m.id} transform={`translate(${mx}, 20)`}>
-                  <line x1={0} y1={-16} x2={0} y2={22} stroke={stroke} strokeWidth={1.5} />
-                  <rect x={-6} y={-6} width={12} height={12} fill={th.boxBg} stroke={stroke} strokeWidth={1.2} />
-                  <line x1={-3} y1={-3} x2={3} y2={3} stroke={stroke} strokeWidth={1.1} />
-                  <line x1={3} y1={-3} x2={-3} y2={3} stroke={stroke} strokeWidth={1.1} />
-                  <text x={9} y={-1} fill={th.textSub} fontSize={5.8} fontWeight="bold">
+                  <line
+                    x1={0}
+                    y1={-16}
+                    x2={0}
+                    y2={22}
+                    stroke={mColor}
+                    strokeWidth={m.workStatus === 'new' ? 1.8 : 1.5}
+                    strokeDasharray={m.workStatus === 'existing' ? '3 2' : undefined}
+                  />
+                  <rect x={-6} y={-6} width={12} height={12} fill={mBoxFill} stroke={mColor} strokeWidth={1.3} />
+                  <line x1={-3} y1={-3} x2={3} y2={3} stroke={mColor} strokeWidth={1.1} />
+                  <line x1={3} y1={-3} x2={-3} y2={3} stroke={mColor} strokeWidth={1.1} />
+                  <text x={9} y={-1} fill={m.color || m.workStatus ? mColor : th.textSub} fontSize={5.8} fontWeight="bold">
                     {m.targetLabel.slice(0, 10)}
                   </text>
-                  <text x={9} y={6.5} fill={th.textMain} fontSize={6} fontWeight="bold">
+                  <text x={9} y={6.5} fill={m.color || m.workStatus ? mColor : th.textMain} fontSize={6} fontWeight="bold">
                     {m.type} {m.ratingA}A {m.poles}P
                   </text>
                 </g>
@@ -697,18 +721,34 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
               const armLen = Math.min(48, (n.width / 2) - 62);
               const cbOffset = dir * Math.max(24, armLen * 0.55);
               const endOffset = dir * Math.max(46, armLen);
+              const brColor = resolveBreakerColor(br);
+              const brBoxFill =
+                br.workStatus === 'new'
+                  ? '#fef2f2'
+                  : br.workStatus === 'existing'
+                  ? '#f1f5f9'
+                  : th.boxBg;
+              const hasCustom = Boolean(br.color || br.workStatus);
 
               return (
                 <g key={br.id} transform={`translate(${cx}, ${ry})`}>
-                  <line x1={0} y1={0} x2={endOffset} y2={0} stroke={stroke} strokeWidth={1.3} />
+                  <line
+                    x1={0}
+                    y1={0}
+                    x2={endOffset}
+                    y2={0}
+                    stroke={brColor}
+                    strokeWidth={br.workStatus === 'new' ? 1.7 : 1.3}
+                    strokeDasharray={br.workStatus === 'existing' ? '3 2' : undefined}
+                  />
                   {br.status === 'SPACE' ? (
-                    <circle cx={cbOffset} cy={0} r={3.5} fill={th.boxBg} stroke={stroke} strokeWidth={1} />
+                    <circle cx={cbOffset} cy={0} r={3.5} fill={brBoxFill} stroke={brColor} strokeWidth={1} />
                   ) : (
                     <g transform={`translate(${cbOffset}, 0)`}>
-                      <rect x={-5} y={-5} width={10} height={10} fill={th.boxBg} stroke={stroke} strokeWidth={1.1} />
-                      <line x1={-2.5} y1={-2.5} x2={2.5} y2={2.5} stroke={stroke} strokeWidth={1} />
-                      <line x1={2.5} y1={-2.5} x2={-2.5} y2={2.5} stroke={stroke} strokeWidth={1} />
-                      <text x={0} y={-8} textAnchor="middle" fill={th.textMain} fontSize={5.8} fontWeight="bold">
+                      <rect x={-5} y={-5} width={10} height={10} fill={brBoxFill} stroke={brColor} strokeWidth={1.2} />
+                      <line x1={-2.5} y1={-2.5} x2={2.5} y2={2.5} stroke={brColor} strokeWidth={1} />
+                      <line x1={2.5} y1={-2.5} x2={-2.5} y2={2.5} stroke={brColor} strokeWidth={1} />
+                      <text x={0} y={-8} textAnchor="middle" fill={hasCustom ? brColor : th.textMain} fontSize={5.8} fontWeight="bold">
                         {br.circuitNo}. {br.ratingA}A
                       </text>
                     </g>
@@ -718,9 +758,9 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                     x={endOffset + dir * 5}
                     y={3}
                     textAnchor={isLeft ? 'end' : 'start'}
-                    fill={th.textSub}
+                    fill={hasCustom ? brColor : th.textSub}
                     fontSize={6.5}
-                    fontWeight="600"
+                    fontWeight={br.workStatus === 'new' ? '700' : '600'}
                   >
                     {br.targetLabel.slice(0, 13)}
                   </text>
@@ -749,16 +789,32 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
             mainCbs.map((m, idx) => {
               const mSpacing = (n.width - 24) / Math.max(1, mainCbs.length);
               const mx = 12 + mSpacing * idx + mSpacing / 2;
+              const mColor = resolveBreakerColor(m);
+              const mBoxFill =
+                m.workStatus === 'new'
+                  ? '#fef2f2'
+                  : m.workStatus === 'existing'
+                  ? '#f1f5f9'
+                  : th.boxBg;
+              const hasCustom = Boolean(m.color || m.workStatus);
               return (
                 <g key={m.id} transform={`translate(${mx}, 19)`}>
-                  <line x1={0} y1={-15} x2={0} y2={19} stroke={stroke} strokeWidth={1.3} />
-                  <rect x={-6} y={-6} width={12} height={12} fill={th.boxBg} stroke={stroke} strokeWidth={1.2} />
-                  <line x1={-3} y1={-3} x2={3} y2={3} stroke={stroke} strokeWidth={1.1} />
-                  <line x1={3} y1={-3} x2={-3} y2={3} stroke={stroke} strokeWidth={1.1} />
-                  <text x={9} y={-1} fill={th.textSub} fontSize={5.8} fontWeight="bold">
+                  <line
+                    x1={0}
+                    y1={-15}
+                    x2={0}
+                    y2={19}
+                    stroke={mColor}
+                    strokeWidth={m.workStatus === 'new' ? 1.6 : 1.3}
+                    strokeDasharray={m.workStatus === 'existing' ? '3 2' : undefined}
+                  />
+                  <rect x={-6} y={-6} width={12} height={12} fill={mBoxFill} stroke={mColor} strokeWidth={1.2} />
+                  <line x1={-3} y1={-3} x2={3} y2={3} stroke={mColor} strokeWidth={1.1} />
+                  <line x1={3} y1={-3} x2={-3} y2={3} stroke={mColor} strokeWidth={1.1} />
+                  <text x={9} y={-1} fill={hasCustom ? mColor : th.textSub} fontSize={5.8} fontWeight="bold">
                     {m.targetLabel.slice(0, 10)}
                   </text>
-                  <text x={9} y={6.5} fill={th.textMain} fontSize={6} fontWeight="bold">
+                  <text x={9} y={6.5} fill={hasCustom ? mColor : th.textMain} fontSize={6} fontWeight="bold">
                     {m.type} {m.ratingA}A {m.poles}P
                   </text>
                 </g>
@@ -799,27 +855,50 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
               {branches.map((br, idx) => {
                 const spacing = (n.width - 28) / Math.max(1, branches.length);
                 const bx = 14 + spacing * idx + spacing / 2;
+                const brColor = resolveBreakerColor(br);
+                const brBoxFill =
+                  br.workStatus === 'new'
+                    ? '#fef2f2'
+                    : br.workStatus === 'existing'
+                    ? '#f1f5f9'
+                    : th.boxBg;
+                const hasCustom = Boolean(br.color || br.workStatus);
                 return (
                   <g key={br.id} transform={`translate(${bx}, 0)`}>
-                    <text x={0} y={-5} textAnchor="middle" fill={th.textSub} fontSize={6.5}>
+                    <text x={0} y={-5} textAnchor="middle" fill={hasCustom ? brColor : th.textSub} fontSize={6.5}>
                       {br.circuitNo}
                     </text>
-                    <line x1={0} y1={0} x2={0} y2={36} stroke={stroke} strokeWidth={1} />
+                    <line
+                      x1={0}
+                      y1={0}
+                      x2={0}
+                      y2={36}
+                      stroke={brColor}
+                      strokeWidth={br.workStatus === 'new' ? 1.4 : 1}
+                      strokeDasharray={br.workStatus === 'existing' ? '3 2' : undefined}
+                    />
                     {br.status === 'SPACE' ? (
-                      <circle cx={0} cy={16} r={3} fill={th.boxBg} stroke={stroke} strokeWidth={1} />
+                      <circle cx={0} cy={16} r={3} fill={brBoxFill} stroke={brColor} strokeWidth={1} />
                     ) : (
                       <g transform="translate(0, 16)">
-                        <rect x={-5} y={-5} width={10} height={10} fill={th.boxBg} stroke={stroke} strokeWidth={1.1} />
-                        <line x1={-2.5} y1={-2.5} x2={2.5} y2={2.5} stroke={stroke} strokeWidth={1} />
-                        <line x1={2.5} y1={-2.5} x2={-2.5} y2={2.5} stroke={stroke} strokeWidth={1} />
-                        <text x={7} y={1} fill={th.textMain} fontSize={5.5} fontWeight="bold">
+                        <rect x={-5} y={-5} width={10} height={10} fill={brBoxFill} stroke={brColor} strokeWidth={1.2} />
+                        <line x1={-2.5} y1={-2.5} x2={2.5} y2={2.5} stroke={brColor} strokeWidth={1} />
+                        <line x1={2.5} y1={-2.5} x2={-2.5} y2={2.5} stroke={brColor} strokeWidth={1} />
+                        <text x={7} y={1} fill={hasCustom ? brColor : th.textMain} fontSize={5.5} fontWeight="bold">
                           {br.ratingA}A
                         </text>
                       </g>
                     )}
                     {/* Feeder arrow triangle */}
-                    <polygon points="0,42 -3.5,36 3.5,36" fill="none" stroke={stroke} strokeWidth={0.9} />
-                    <text x={0} y={51} textAnchor="middle" fill={th.textSub} fontSize={5.5}>
+                    <polygon points="0,42 -3.5,36 3.5,36" fill="none" stroke={brColor} strokeWidth={0.9} />
+                    <text
+                      x={0}
+                      y={51}
+                      textAnchor="middle"
+                      fill={hasCustom ? brColor : th.textSub}
+                      fontSize={5.5}
+                      fontWeight={br.workStatus === 'new' ? 'bold' : undefined}
+                    >
                       {br.targetLabel.slice(0, 10)}
                     </text>
                   </g>

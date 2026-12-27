@@ -1050,6 +1050,47 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                               />
                             </div>
                           </div>
+                          <div className="flex items-center gap-1 pt-0.5">
+                            {(
+                              [
+                                { id: 'existing', label: 'Existing', color: '#64748b' },
+                                { id: 'new', label: 'New', color: '#dc2626' },
+                                { id: 'modify', label: 'Mod', color: '#d97706' },
+                              ] as { id: WorkStatus; label: string; color: string }[]
+                            ).map((st) => (
+                              <button
+                                key={st.id}
+                                onClick={() =>
+                                  updateMainCb(m.id, { workStatus: st.id, color: st.color })
+                                }
+                                className={`px-1.5 py-0.5 rounded text-[9px] border ${
+                                  m.workStatus === st.id
+                                    ? 'border-sky-400 bg-sky-950/70 text-white font-semibold'
+                                    : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                {st.label}
+                              </button>
+                            ))}
+                            <input
+                              type="color"
+                              value={m.color ?? '#0f172a'}
+                              onChange={(e) => updateMainCb(m.id, { color: e.target.value })}
+                              className="w-5 h-4 p-0 bg-transparent border border-slate-700 rounded cursor-pointer ml-auto"
+                              title="เลือกสีเบรกเกอร์"
+                            />
+                            {(m.workStatus || m.color) && (
+                              <button
+                                onClick={() =>
+                                  updateMainCb(m.id, { workStatus: undefined, color: undefined })
+                                }
+                                className="text-[9px] text-slate-400 hover:text-amber-300 px-1"
+                                title="รีเซ็ตสีเบรกเกอร์"
+                              >
+                                รีเซ็ต
+                              </button>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -1155,6 +1196,47 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                               </select>
                             </div>
                           )}
+                          <div className="flex items-center gap-1 pt-0.5">
+                            {(
+                              [
+                                { id: 'existing', label: 'Existing', color: '#64748b' },
+                                { id: 'new', label: 'New', color: '#dc2626' },
+                                { id: 'modify', label: 'Mod', color: '#d97706' },
+                              ] as { id: WorkStatus; label: string; color: string }[]
+                            ).map((st) => (
+                              <button
+                                key={st.id}
+                                onClick={() =>
+                                  updateBranch(br.id, { workStatus: st.id, color: st.color })
+                                }
+                                className={`px-1.5 py-0.5 rounded text-[9px] border ${
+                                  br.workStatus === st.id
+                                    ? 'border-sky-400 bg-sky-950/70 text-white font-semibold'
+                                    : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                {st.label}
+                              </button>
+                            ))}
+                            <input
+                              type="color"
+                              value={br.color ?? '#0f172a'}
+                              onChange={(e) => updateBranch(br.id, { color: e.target.value })}
+                              className="w-5 h-4 p-0 bg-transparent border border-slate-700 rounded cursor-pointer ml-auto"
+                              title="เลือกสีเบรกเกอร์"
+                            />
+                            {(br.workStatus || br.color) && (
+                              <button
+                                onClick={() =>
+                                  updateBranch(br.id, { workStatus: undefined, color: undefined })
+                                }
+                                className="text-[9px] text-slate-400 hover:text-amber-300 px-1"
+                                title="รีเซ็ตสีเบรกเกอร์"
+                              >
+                                รีเซ็ต
+                              </button>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>

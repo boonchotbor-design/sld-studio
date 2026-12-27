@@ -129,6 +129,8 @@ export interface PanelBreakerItem {
   icuKa: number;
   status: 'ACTIVE' | 'SPARE' | 'SPACE';
   targetLabel: string;
+  workStatus?: WorkStatus;
+  color?: string;
 }
 
 export type WorkStatus = 'existing' | 'new' | 'modify';
