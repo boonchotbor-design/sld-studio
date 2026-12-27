@@ -1459,6 +1459,62 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                       <line x1={-6} y1={1.5} x2={6} y2={1.5} stroke="#fff" strokeWidth={1.2} />
                     </g>
 
+                    {/* Top vertical leg left-right handle */}
+                    {Math.abs(midY - y1) > 24 && (
+                      <g
+                        transform={`translate(${x1}, ${(y1 + midY) / 2})`}
+                        className="cursor-ew-resize"
+                        onMouseDown={(e) => {
+                          e.stopPropagation();
+                          const pt = toCanvasCoords(e.clientX, e.clientY);
+                          setDraggingEdge({
+                            id: edge.id,
+                            mode: 'fromX',
+                            startX: pt.x,
+                            startY: pt.y,
+                            origVal: fromOffX,
+                            y1,
+                            y2,
+                            midY,
+                            fromBoxCenter: from.x + from.width / 2,
+                            toBoxCenter: to.x + to.width / 2,
+                          });
+                        }}
+                      >
+                        <rect x={-6} y={-14} width={12} height={28} rx={6} fill={th.accent} stroke="#fff" strokeWidth={1.2} />
+                        <line x1={-1.5} y1={-6} x2={-1.5} y2={6} stroke="#fff" strokeWidth={1.2} />
+                        <line x1={1.5} y1={-6} x2={1.5} y2={6} stroke="#fff" strokeWidth={1.2} />
+                      </g>
+                    )}
+
+                    {/* Bottom vertical leg left-right handle */}
+                    {Math.abs(y2 - midY) > 24 && (
+                      <g
+                        transform={`translate(${x2}, ${midY + (y2 - midY) * (ratio > 0.35 ? 0.18 : 0.78)})`}
+                        className="cursor-ew-resize"
+                        onMouseDown={(e) => {
+                          e.stopPropagation();
+                          const pt = toCanvasCoords(e.clientX, e.clientY);
+                          setDraggingEdge({
+                            id: edge.id,
+                            mode: 'toX',
+                            startX: pt.x,
+                            startY: pt.y,
+                            origVal: toOffX,
+                            y1,
+                            y2,
+                            midY,
+                            fromBoxCenter: from.x + from.width / 2,
+                            toBoxCenter: to.x + to.width / 2,
+                          });
+                        }}
+                      >
+                        <rect x={-6} y={-14} width={12} height={28} rx={6} fill={th.accent} stroke="#fff" strokeWidth={1.2} />
+                        <line x1={-1.5} y1={-6} x2={-1.5} y2={6} stroke="#fff" strokeWidth={1.2} />
+                        <line x1={1.5} y1={-6} x2={1.5} y2={6} stroke="#fff" strokeWidth={1.2} />
+                      </g>
+                    )}
+
                     {/* Bottom X-anchor handle (align with Main CB) */}
                     <circle
                       cx={x2}
