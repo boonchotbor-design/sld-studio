@@ -1187,10 +1187,10 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                       </text>
                     </g>
                   )}
-                  {/* Outer label */}
+                  {/* Outer label (placed above outgoing wire line so horizontal circuit wires never cross text) */}
                   <text
-                    x={endOffset + dir * 5}
-                    y={3}
+                    x={endOffset + dir * 7}
+                    y={-5}
                     textAnchor={isLeft ? 'end' : 'start'}
                     fill={hasCustom ? brColor : th.textSub}
                     fontSize={6.5 * nFs * (br.fontScale ?? 1)}
