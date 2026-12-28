@@ -140,6 +140,7 @@ export interface PanelBreakerItem {
   targetLabel: string;
   workStatus?: WorkStatus;
   color?: string;
+  fontScale?: number;
 }
 
 export type WorkStatus = 'existing' | 'new' | 'modify';
@@ -159,6 +160,8 @@ export interface SldNode {
   fillColor?: string;
   borderStyle?: LineStyle;
   fontScale?: number;
+  labelFontScale?: number;
+  sublabelFontScale?: number;
   props: NodeProps;
 }
 
@@ -211,6 +214,7 @@ export interface SldEdge {
   wireColor?: string;
   wireStyle?: LineStyle;
   fontScale?: number;
+  cbFontScale?: number;
   cb: BreakerSpec;
   cable: CableSpec;
 }

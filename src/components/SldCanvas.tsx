@@ -44,6 +44,7 @@ interface SldCanvasProps {
   onMoveNode: (id: string, x: number, y: number) => void;
   onMoveNodes?: (moves: { id: string; x: number; y: number }[]) => void;
   onResizeNode: (id: string, width: number, height: number) => void;
+  onUpdateNode?: (id: string, patch: Partial<SldNode>) => void;
   onCopySelected?: () => void;
   onPasteClipboard?: () => void;
   onDuplicateSelected?: () => void;
@@ -62,6 +63,8 @@ interface SldCanvasProps {
       labelOffsetX?: number;
       labelOffsetY?: number;
       customCableText?: string;
+      fontScale?: number;
+      cbFontScale?: number;
       waypoints?: { x: number; y: number }[];
     }
   ) => void;
@@ -103,6 +106,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   onMoveNode,
   onMoveNodes,
   onResizeNode,
+  onUpdateNode,
   onCopySelected,
   onPasteClipboard,
   onDuplicateSelected,
@@ -184,6 +188,13 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   } | null>(null);
   const [editingEdgeLabelId, setEditingEdgeLabelId] = useState<string | null>(null);
   const [editingEdgeText, setEditingEdgeText] = useState('');
+  const [selectedTextItem, setSelectedTextItem] = useState<{
+    kind: 'node_label' | 'node_sublabel' | 'main_cb' | 'branch_cb' | 'edge_cb' | 'edge_cable';
+    nodeId?: string;
+    itemId?: string;
+    edgeId?: string;
+    title: string;
+  } | null>(null);
   const [connectSourcePort, setConnectSourcePort] = useState<{
     nodeId: string;
     fromOffsetX?: number;
@@ -1053,10 +1064,10 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   <path d="M 1 -5.5 A 6 6 0 0 1 1 5.5" fill="none" stroke={mColor} strokeWidth={1.4} />
                   <circle cx={0} cy={-6.5} r={1.8} fill={mBoxFill} stroke={mColor} strokeWidth={1.1} />
                   <circle cx={0} cy={6.5} r={1.8} fill={mBoxFill} stroke={mColor} strokeWidth={1.1} />
-                  <text x={9} y={-1.5} fill={m.color || m.workStatus ? mColor : th.textMain} fontSize={5.8 * nFs} fontWeight="bold">
+                  <text x={9} y={-1.5} fill={m.color || m.workStatus ? mColor : th.textMain} fontSize={5.8 * nFs * (m.fontScale ?? 1)} fontWeight="bold" className="cursor-pointer" onClick={(e) => { e.stopPropagation(); setSelectedTextItem({ kind: 'main_cb', nodeId: n.id, itemId: m.id, title: `Main CB (${m.poles}P,${m.ratingA} AT)` }); }}>
                     {m.poles}P,{m.ratingA} AT
                   </text>
-                  <text x={9} y={6} fill={m.color || m.workStatus ? mColor : th.textSub} fontSize={5.4 * nFs} fontWeight="600">
+                  <text x={9} y={6} fill={m.color || m.workStatus ? mColor : th.textSub} fontSize={5.4 * nFs * (m.fontScale ?? 1)} fontWeight="600" className="cursor-pointer" onClick={(e) => { e.stopPropagation(); setSelectedTextItem({ kind: 'main_cb', nodeId: n.id, itemId: m.id, title: `Main CB (${m.poles}P,${m.ratingA} AT)` }); }}>
                     IC&gt; {m.icuKa} KA
                   </text>
                 </g>
@@ -1121,7 +1132,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                       <path d="M -4.5 -1 A 5 5 0 0 1 4.5 -1" fill="none" stroke={brColor} strokeWidth={1.2} />
                       <circle cx={-5.5} cy={0} r={1.5} fill={brBoxFill} stroke={brColor} strokeWidth={1} />
                       <circle cx={5.5} cy={0} r={1.5} fill={brBoxFill} stroke={brColor} strokeWidth={1} />
-                      <text x={0} y={-8} textAnchor="middle" fill={hasCustom ? brColor : th.textMain} fontSize={5.6 * nFs} fontWeight="bold">
+                      <text x={0} y={-8} textAnchor="middle" fill={hasCustom ? brColor : th.textMain} fontSize={5.6 * nFs * (br.fontScale ?? 1)} fontWeight="bold" className="cursor-pointer" onClick={(e) => { e.stopPropagation(); setSelectedTextItem({ kind: 'branch_cb', nodeId: n.id, itemId: br.id, title: `#${br.circuitNo} ${br.targetLabel || `${br.ratingA}AT`}` }); }}>
                         {br.circuitNo}. {br.poles}P,{br.ratingA}AT
                       </text>
                     </g>
@@ -1132,7 +1143,12 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                     y={3}
                     textAnchor={isLeft ? 'end' : 'start'}
                     fill={hasCustom ? brColor : th.textSub}
-                    fontSize={6.5 * nFs}
+                    fontSize={6.5 * nFs * (br.fontScale ?? 1)}
+                    className="cursor-pointer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedTextItem({ kind: 'branch_cb', nodeId: n.id, itemId: br.id, title: `#${br.circuitNo} ${br.targetLabel || `${br.ratingA}AT`}` });
+                    }}
                     fontWeight={br.workStatus === 'new' ? '700' : '600'}
                   >
                     {br.targetLabel.slice(0, 13)}
@@ -1186,10 +1202,10 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   <path d="M 1 -5.5 A 6 6 0 0 1 1 5.5" fill="none" stroke={mColor} strokeWidth={1.4} />
                   <circle cx={0} cy={-6.5} r={1.8} fill={mBoxFill} stroke={mColor} strokeWidth={1.1} />
                   <circle cx={0} cy={6.5} r={1.8} fill={mBoxFill} stroke={mColor} strokeWidth={1.1} />
-                  <text x={9} y={-1.5} fill={hasCustom ? mColor : th.textMain} fontSize={5.8 * nFs} fontWeight="bold">
+                  <text x={9} y={-1.5} fill={hasCustom ? mColor : th.textMain} fontSize={5.8 * nFs * (m.fontScale ?? 1)} fontWeight="bold" className="cursor-pointer" onClick={(e) => { e.stopPropagation(); setSelectedTextItem({ kind: 'main_cb', nodeId: n.id, itemId: m.id, title: `Main CB (${m.poles}P,${m.ratingA} AT)` }); }}>
                     {m.poles}P,{m.ratingA} AT
                   </text>
-                  <text x={9} y={6} fill={hasCustom ? mColor : th.textSub} fontSize={5.4 * nFs} fontWeight="600">
+                  <text x={9} y={6} fill={hasCustom ? mColor : th.textSub} fontSize={5.4 * nFs * (m.fontScale ?? 1)} fontWeight="600" className="cursor-pointer" onClick={(e) => { e.stopPropagation(); setSelectedTextItem({ kind: 'main_cb', nodeId: n.id, itemId: m.id, title: `Main CB (${m.poles}P,${m.ratingA} AT)` }); }}>
                     IC&gt; {m.icuKa} KA
                   </text>
                 </g>
@@ -1240,7 +1256,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                 const hasCustom = Boolean(br.color || br.workStatus);
                 return (
                   <g key={br.id} transform={`translate(${bx}, 0)`}>
-                    <text x={0} y={-5} textAnchor="middle" fill={hasCustom ? brColor : th.textSub} fontSize={6.5 * nFs}>
+                    <text x={0} y={-5} textAnchor="middle" fill={hasCustom ? brColor : th.textSub} fontSize={6.5 * nFs * (br.fontScale ?? 1)} className="cursor-pointer" onClick={(e) => { e.stopPropagation(); setSelectedTextItem({ kind: 'branch_cb', nodeId: n.id, itemId: br.id, title: `#${br.circuitNo} ${br.targetLabel || `${br.ratingA}AT`}` }); }}>
                       {br.circuitNo}
                     </text>
                     <line
@@ -1260,10 +1276,10 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                         <path d="M 0.8 -4.8 A 5.2 5.2 0 0 1 0.8 4.8" fill="none" stroke={brColor} strokeWidth={1.2} />
                         <circle cx={0} cy={-5.5} r={1.5} fill={brBoxFill} stroke={brColor} strokeWidth={1} />
                         <circle cx={0} cy={5.5} r={1.5} fill={brBoxFill} stroke={brColor} strokeWidth={1} />
-                        <text x={7.5} y={-1} fill={hasCustom ? brColor : th.textMain} fontSize={5.2 * nFs} fontWeight="bold">
+                        <text x={7.5} y={-1} fill={hasCustom ? brColor : th.textMain} fontSize={5.2 * nFs * (br.fontScale ?? 1)} fontWeight="bold" className="cursor-pointer" onClick={(e) => { e.stopPropagation(); setSelectedTextItem({ kind: 'branch_cb', nodeId: n.id, itemId: br.id, title: `#${br.circuitNo} ${br.targetLabel || `${br.ratingA}AT`}` }); }}>
                           {br.poles}P,{br.ratingA} AT
                         </text>
-                        <text x={7.5} y={5} fill={hasCustom ? brColor : th.textSub} fontSize={4.8 * nFs} fontWeight="600">
+                        <text x={7.5} y={5} fill={hasCustom ? brColor : th.textSub} fontSize={4.8 * nFs * (br.fontScale ?? 1)} fontWeight="600" className="cursor-pointer" onClick={(e) => { e.stopPropagation(); setSelectedTextItem({ kind: 'branch_cb', nodeId: n.id, itemId: br.id, title: `#${br.circuitNo} ${br.targetLabel || `${br.ratingA}AT`}` }); }}>
                           IC&gt; {br.icuKa} KA
                         </text>
                       </g>
@@ -1275,7 +1291,12 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                       y={51}
                       textAnchor="middle"
                       fill={hasCustom ? brColor : th.textSub}
-                      fontSize={5.5 * nFs}
+                      fontSize={5.5 * nFs * (br.fontScale ?? 1)}
+                      className="cursor-pointer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedTextItem({ kind: 'branch_cb', nodeId: n.id, itemId: br.id, title: `#${br.circuitNo} ${br.targetLabel || `${br.ratingA}AT`}` });
+                      }}
                       fontWeight={br.workStatus === 'new' ? 'bold' : undefined}
                     >
                       {br.targetLabel.slice(0, 10)}
@@ -1444,6 +1465,96 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
           )}
         </div>
       </div>
+
+      {selectedTextItem && (() => {
+        const getScale = () => {
+          if (selectedTextItem.edgeId) {
+            const ed = edges.find((e) => e.id === selectedTextItem.edgeId);
+            if (!ed) return 1;
+            return selectedTextItem.kind === 'edge_cb' ? (ed.cbFontScale ?? ed.fontScale ?? 1) : (ed.fontScale ?? 1);
+          }
+          const nd = nodes.find((n) => n.id === selectedTextItem.nodeId);
+          if (!nd) return 1;
+          if (selectedTextItem.kind === 'node_label') return nd.labelFontScale ?? nd.fontScale ?? 1;
+          if (selectedTextItem.kind === 'node_sublabel') return nd.sublabelFontScale ?? nd.fontScale ?? 1;
+          if (selectedTextItem.kind === 'main_cb') {
+            const mains = nd.props.mainCbs ?? (nd.props.mainCb ? [nd.props.mainCb] : []);
+            return mains.find((m) => m.id === selectedTextItem.itemId)?.fontScale ?? 1;
+          }
+          if (selectedTextItem.kind === 'branch_cb') {
+            return (nd.props.branches ?? []).find((b) => b.id === selectedTextItem.itemId)?.fontScale ?? 1;
+          }
+          return 1;
+        };
+        const applyScale = (next: number | undefined) => {
+          if (selectedTextItem.edgeId) {
+            if (selectedTextItem.kind === 'edge_cb') {
+              onUpdateEdgeRoute(selectedTextItem.edgeId, { cbFontScale: next });
+            } else {
+              onUpdateEdgeRoute(selectedTextItem.edgeId, { fontScale: next });
+            }
+            return;
+          }
+          const nd = nodes.find((n) => n.id === selectedTextItem.nodeId);
+          if (!nd || !onUpdateNode) return;
+          if (selectedTextItem.kind === 'node_label') {
+            onUpdateNode(nd.id, { labelFontScale: next });
+          } else if (selectedTextItem.kind === 'node_sublabel') {
+            onUpdateNode(nd.id, { sublabelFontScale: next });
+          } else if (selectedTextItem.kind === 'main_cb') {
+            const mains = nd.props.mainCbs ?? (nd.props.mainCb ? [nd.props.mainCb] : []);
+            const nextMains = mains.map((m) =>
+              m.id === selectedTextItem.itemId ? { ...m, fontScale: next } : m
+            );
+            onUpdateNode(nd.id, { props: { ...nd.props, mainCb: undefined, mainCbs: nextMains } });
+          } else if (selectedTextItem.kind === 'branch_cb') {
+            const nextBranches = (nd.props.branches ?? []).map((b) =>
+              b.id === selectedTextItem.itemId ? { ...b, fontScale: next } : b
+            );
+            onUpdateNode(nd.id, { props: { ...nd.props, branches: nextBranches } });
+          }
+        };
+        const cur = getScale();
+        return (
+          <div className="no-print print:hidden absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 bg-slate-900/95 border border-sky-500/60 text-white text-xs px-3 py-1.5 rounded-lg shadow-xl backdrop-blur">
+            <span className="text-sky-300 font-semibold max-w-[180px] truncate">
+              ตัวอักษร: {selectedTextItem.title}
+            </span>
+            <button
+              onClick={() => applyScale(Math.max(0.4, Number((cur - 0.1).toFixed(2))))}
+              className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded font-bold"
+              title="ลดขนาดตัวอักษร"
+            >
+              A-
+            </button>
+            <span className="font-mono text-[11px] w-10 text-center text-amber-300">
+              {Math.round(cur * 100)}%
+            </span>
+            <button
+              onClick={() => applyScale(Math.min(2.5, Number((cur + 0.1).toFixed(2))))}
+              className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 rounded font-bold"
+              title="เพิ่มขนาดตัวอักษร"
+            >
+              A+
+            </button>
+            {cur !== 1 && (
+              <button
+                onClick={() => applyScale(undefined)}
+                className="text-[11px] text-slate-300 hover:text-amber-300 px-1"
+              >
+                รีเซ็ต
+              </button>
+            )}
+            <button
+              onClick={() => setSelectedTextItem(null)}
+              className="text-slate-400 hover:text-white ml-1 px-1"
+              title="ปิด"
+            >
+              ✕
+            </button>
+          </div>
+        );
+      })()}
 
       {isConnectMode && (
         <div className="no-print print:hidden absolute top-3 left-3 z-20 bg-amber-600 text-white text-xs px-3 py-1.5 rounded-lg shadow">
@@ -1913,6 +2024,10 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                           e.stopPropagation();
                           setDraggingPolyVertex({ kind: 'edge', id: edge.id, index: idx });
                         }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedTextItem({ kind: 'edge_cable', edgeId: edge.id, title: `สายไฟ (${edge.fdrNo})` });
+                        }}
                         onDoubleClick={(e) => {
                           e.stopPropagation();
                           const next = edge.waypoints!.filter((_, i) => i !== idx);
@@ -2124,11 +2239,18 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                     const ty1 = isTie ? -14 : -1.5;
                     const ty2 = isTie ? -6 : 6.5;
                     return (
-                      <g textAnchor={isTie ? 'middle' : 'start'}>
-                        <text x={tx} y={ty1} fill={th.textMain} fontSize={7.2 * (edge.fontScale ?? 1)} fontWeight="700">
+                      <g
+                        textAnchor={isTie ? 'middle' : 'start'}
+                        className="cursor-pointer"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedTextItem({ kind: 'edge_cb', edgeId: edge.id, title: `CB ${edge.cb.poles}P,${cbInA} AT` });
+                        }}
+                      >
+                        <text x={tx} y={ty1} fill={th.textMain} fontSize={7.2 * (edge.cbFontScale ?? edge.fontScale ?? 1)} fontWeight="700">
                           {edge.cb.poles}P,{cbInA} AT{rcdTag}{noTag}
                         </text>
-                        <text x={tx} y={ty2} fill={th.textSub} fontSize={6.8 * (edge.fontScale ?? 1)} fontWeight="600">
+                        <text x={tx} y={ty2} fill={th.textSub} fontSize={6.8 * (edge.cbFontScale ?? edge.fontScale ?? 1)} fontWeight="600">
                           IC&gt; {cbIcu} KA
                         </text>
                       </g>
@@ -2242,6 +2364,10 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                             fromBoxCenter: from.x + from.width / 2,
                             toBoxCenter: to.x + to.width / 2,
                           });
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedTextItem({ kind: 'edge_cable', edgeId: edge.id, title: `สายไฟ (${edge.fdrNo})` });
                         }}
                         onDoubleClick={(e) => {
                           e.stopPropagation();
@@ -2558,8 +2684,13 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   }
                   textAnchor="middle"
                   fill={th.textMain}
-                  fontSize={10.5 * (node.fontScale ?? 1)}
+                  fontSize={10.5 * (node.labelFontScale ?? node.fontScale ?? 1)}
                   fontWeight="700"
+                  className="cursor-pointer"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedTextItem({ kind: 'node_label', nodeId: node.id, title: node.label });
+                  }}
                 >
                   {node.label}
                 </text>
@@ -2576,7 +2707,12 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   }
                   textAnchor="middle"
                   fill={th.textSub}
-                  fontSize={8 * (node.fontScale ?? 1)}
+                  fontSize={8 * (node.sublabelFontScale ?? node.fontScale ?? 1)}
+                  className="cursor-pointer"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedTextItem({ kind: 'node_sublabel', nodeId: node.id, title: `${node.label} (รายละเอียด)` });
+                  }}
                 >
                   {busInfo
                     ? `${busInfo.totalKw.toFixed(1)} kW · Isc ${busInfo.iscKa.toFixed(1)} kA`

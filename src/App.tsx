@@ -1126,6 +1126,11 @@ export function App() {
                     prev.map((n) => (n.id === id ? { ...n, width, height } : n))
                   )
                 }
+                onUpdateNode={(id, patch) =>
+                  setNodes((prev) =>
+                    prev.map((n) => (n.id === id ? { ...n, ...patch } : n))
+                  )
+                }
                 onUpdateEdgeRoute={(id, patch) =>
                   setEdges((prev) =>
                     prev.map((e) => (e.id === id ? { ...e, ...patch } : e))
