@@ -158,6 +158,7 @@ export interface SldNode {
   borderColor?: string;
   fillColor?: string;
   borderStyle?: LineStyle;
+  fontScale?: number;
   props: NodeProps;
 }
 
@@ -209,6 +210,7 @@ export interface SldEdge {
   status?: WorkStatus;
   wireColor?: string;
   wireStyle?: LineStyle;
+  fontScale?: number;
   cb: BreakerSpec;
   cable: CableSpec;
 }

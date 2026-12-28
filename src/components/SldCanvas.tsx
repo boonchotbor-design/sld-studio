@@ -768,6 +768,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   const renderNodeSymbol = (n: SldNode) => {
     const cx = n.width / 2;
     const stroke = th.wire;
+    const nFs = n.fontScale ?? 1;
 
     if (n.type === 'utility_hv') {
       // PEA Overhead + Drop-out Fuse + Lightning Arrester + PEA Meter
@@ -1052,10 +1053,10 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   <path d="M 1 -5.5 A 6 6 0 0 1 1 5.5" fill="none" stroke={mColor} strokeWidth={1.4} />
                   <circle cx={0} cy={-6.5} r={1.8} fill={mBoxFill} stroke={mColor} strokeWidth={1.1} />
                   <circle cx={0} cy={6.5} r={1.8} fill={mBoxFill} stroke={mColor} strokeWidth={1.1} />
-                  <text x={9} y={-1.5} fill={m.color || m.workStatus ? mColor : th.textMain} fontSize={5.8} fontWeight="bold">
+                  <text x={9} y={-1.5} fill={m.color || m.workStatus ? mColor : th.textMain} fontSize={5.8 * nFs} fontWeight="bold">
                     {m.poles}P,{m.ratingA} AT
                   </text>
-                  <text x={9} y={6} fill={m.color || m.workStatus ? mColor : th.textSub} fontSize={5.4} fontWeight="600">
+                  <text x={9} y={6} fill={m.color || m.workStatus ? mColor : th.textSub} fontSize={5.4 * nFs} fontWeight="600">
                     IC&gt; {m.icuKa} KA
                   </text>
                 </g>
@@ -1120,7 +1121,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                       <path d="M -4.5 -1 A 5 5 0 0 1 4.5 -1" fill="none" stroke={brColor} strokeWidth={1.2} />
                       <circle cx={-5.5} cy={0} r={1.5} fill={brBoxFill} stroke={brColor} strokeWidth={1} />
                       <circle cx={5.5} cy={0} r={1.5} fill={brBoxFill} stroke={brColor} strokeWidth={1} />
-                      <text x={0} y={-8} textAnchor="middle" fill={hasCustom ? brColor : th.textMain} fontSize={5.6} fontWeight="bold">
+                      <text x={0} y={-8} textAnchor="middle" fill={hasCustom ? brColor : th.textMain} fontSize={5.6 * nFs} fontWeight="bold">
                         {br.circuitNo}. {br.poles}P,{br.ratingA}AT
                       </text>
                     </g>
@@ -1131,7 +1132,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                     y={3}
                     textAnchor={isLeft ? 'end' : 'start'}
                     fill={hasCustom ? brColor : th.textSub}
-                    fontSize={6.5}
+                    fontSize={6.5 * nFs}
                     fontWeight={br.workStatus === 'new' ? '700' : '600'}
                   >
                     {br.targetLabel.slice(0, 13)}
@@ -1185,10 +1186,10 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   <path d="M 1 -5.5 A 6 6 0 0 1 1 5.5" fill="none" stroke={mColor} strokeWidth={1.4} />
                   <circle cx={0} cy={-6.5} r={1.8} fill={mBoxFill} stroke={mColor} strokeWidth={1.1} />
                   <circle cx={0} cy={6.5} r={1.8} fill={mBoxFill} stroke={mColor} strokeWidth={1.1} />
-                  <text x={9} y={-1.5} fill={hasCustom ? mColor : th.textMain} fontSize={5.8} fontWeight="bold">
+                  <text x={9} y={-1.5} fill={hasCustom ? mColor : th.textMain} fontSize={5.8 * nFs} fontWeight="bold">
                     {m.poles}P,{m.ratingA} AT
                   </text>
-                  <text x={9} y={6} fill={hasCustom ? mColor : th.textSub} fontSize={5.4} fontWeight="600">
+                  <text x={9} y={6} fill={hasCustom ? mColor : th.textSub} fontSize={5.4 * nFs} fontWeight="600">
                     IC&gt; {m.icuKa} KA
                   </text>
                 </g>
@@ -1239,7 +1240,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                 const hasCustom = Boolean(br.color || br.workStatus);
                 return (
                   <g key={br.id} transform={`translate(${bx}, 0)`}>
-                    <text x={0} y={-5} textAnchor="middle" fill={hasCustom ? brColor : th.textSub} fontSize={6.5}>
+                    <text x={0} y={-5} textAnchor="middle" fill={hasCustom ? brColor : th.textSub} fontSize={6.5 * nFs}>
                       {br.circuitNo}
                     </text>
                     <line
@@ -1259,10 +1260,10 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                         <path d="M 0.8 -4.8 A 5.2 5.2 0 0 1 0.8 4.8" fill="none" stroke={brColor} strokeWidth={1.2} />
                         <circle cx={0} cy={-5.5} r={1.5} fill={brBoxFill} stroke={brColor} strokeWidth={1} />
                         <circle cx={0} cy={5.5} r={1.5} fill={brBoxFill} stroke={brColor} strokeWidth={1} />
-                        <text x={7.5} y={-1} fill={hasCustom ? brColor : th.textMain} fontSize={5.2} fontWeight="bold">
+                        <text x={7.5} y={-1} fill={hasCustom ? brColor : th.textMain} fontSize={5.2 * nFs} fontWeight="bold">
                           {br.poles}P,{br.ratingA} AT
                         </text>
-                        <text x={7.5} y={5} fill={hasCustom ? brColor : th.textSub} fontSize={4.8} fontWeight="600">
+                        <text x={7.5} y={5} fill={hasCustom ? brColor : th.textSub} fontSize={4.8 * nFs} fontWeight="600">
                           IC&gt; {br.icuKa} KA
                         </text>
                       </g>
@@ -1274,7 +1275,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                       y={51}
                       textAnchor="middle"
                       fill={hasCustom ? brColor : th.textSub}
-                      fontSize={5.5}
+                      fontSize={5.5 * nFs}
                       fontWeight={br.workStatus === 'new' ? 'bold' : undefined}
                     >
                       {br.targetLabel.slice(0, 10)}
@@ -2187,11 +2188,12 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                     edge.customCableText !== undefined && edge.customCableText.trim() !== ''
                       ? edge.customCableText
                       : defaultLines.join('\n');
+                  const eFs = edge.fontScale ?? 1;
                   const lines = activeText.split('\n');
-                  const lineH = 9.5;
-                  const blockH = Math.max(18, lines.length * lineH);
+                  const lineH = 9.5 * eFs;
+                  const blockH = Math.max(18 * eFs, lines.length * lineH);
                   const maxLineLen = Math.max(...lines.map((l) => l.length), 10);
-                  const estW = maxLineLen * 4.7 + 12;
+                  const estW = maxLineLen * 4.7 * eFs + 12;
                   const isEditingThis = editingEdgeLabelId === edge.id;
 
                   return (
@@ -2300,9 +2302,9 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                             <text
                               key={li}
                               x={1}
-                              y={-blockH / 2 + 7.5 + li * lineH}
+                              y={-blockH / 2 + 7.5 * (edge.fontScale ?? 1) + li * lineH}
                               fill={th.textMain}
-                              fontSize={7.6}
+                              fontSize={7.6 * (edge.fontScale ?? 1)}
                               fontWeight="600"
                             >
                               {lineText}
@@ -2556,7 +2558,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   }
                   textAnchor="middle"
                   fill={th.textMain}
-                  fontSize={10.5}
+                  fontSize={10.5 * (node.fontScale ?? 1)}
                   fontWeight="700"
                 >
                   {node.label}
@@ -2574,7 +2576,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   }
                   textAnchor="middle"
                   fill={th.textSub}
-                  fontSize={8}
+                  fontSize={8 * (node.fontScale ?? 1)}
                 >
                   {busInfo
                     ? `${busInfo.totalKw.toFixed(1)} kW · Isc ${busInfo.iscKa.toFixed(1)} kA`

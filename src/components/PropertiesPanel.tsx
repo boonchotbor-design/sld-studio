@@ -497,6 +497,44 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               />
             </div>
           </div>
+          <div className="flex items-center justify-between pt-1">
+            <span className="text-[11px] text-slate-400">ขนาดตัวอักษรสายไฟ</span>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() =>
+                  onUpdateEdge(selectedEdge.id, {
+                    fontScale: Math.max(0.5, Number(((selectedEdge.fontScale ?? 1) - 0.1).toFixed(2))),
+                  })
+                }
+                className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded text-xs font-bold"
+                title="ลดขนาดตัวอักษร"
+              >
+                A-
+              </button>
+              <span className="w-11 text-center font-mono text-[11px] text-sky-300">
+                {Math.round((selectedEdge.fontScale ?? 1) * 100)}%
+              </span>
+              <button
+                onClick={() =>
+                  onUpdateEdge(selectedEdge.id, {
+                    fontScale: Math.min(2.2, Number(((selectedEdge.fontScale ?? 1) + 0.1).toFixed(2))),
+                  })
+                }
+                className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded text-xs font-bold"
+                title="เพิ่มขนาดตัวอักษร"
+              >
+                A+
+              </button>
+              {selectedEdge.fontScale !== undefined && selectedEdge.fontScale !== 1 && (
+                <button
+                  onClick={() => onUpdateEdge(selectedEdge.id, { fontScale: undefined })}
+                  className="text-[10px] text-slate-400 hover:text-amber-300 ml-1"
+                >
+                  รีเซ็ต
+                </button>
+              )}
+            </div>
+          </div>
         </div>
 
         {/* Edge Status & Wire Color */}
@@ -601,13 +639,40 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             </div>
             <div className="text-sm font-bold text-white mt-0.5">{selectedNode.label}</div>
           </div>
-          <button
-            onClick={() => onDeleteNode(selectedNode.id)}
-            className="p-1.5 text-rose-400 hover:bg-rose-950/60 rounded"
-            title="ลบอุปกรณ์นี้"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() =>
+                onUpdateNode(selectedNode.id, {
+                  fontScale: Math.max(0.5, Number(((selectedNode.fontScale ?? 1) - 0.1).toFixed(2))),
+                })
+              }
+              className="px-1.5 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded text-[11px] font-bold text-sky-300"
+              title="ลดขนาดตัวอักษรในกล่องนี้"
+            >
+              A-
+            </button>
+            <span className="text-[10px] font-mono text-slate-300 w-9 text-center">
+              {Math.round((selectedNode.fontScale ?? 1) * 100)}%
+            </span>
+            <button
+              onClick={() =>
+                onUpdateNode(selectedNode.id, {
+                  fontScale: Math.min(2.2, Number(((selectedNode.fontScale ?? 1) + 0.1).toFixed(2))),
+                })
+              }
+              className="px-1.5 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded text-[11px] font-bold text-sky-300"
+              title="เพิ่มขนาดตัวอักษรในกล่องนี้"
+            >
+              A+
+            </button>
+            <button
+              onClick={() => onDeleteNode(selectedNode.id)}
+              className="p-1.5 text-rose-400 hover:bg-rose-950/60 rounded ml-1"
+              title="ลบอุปกรณ์นี้"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Node Status & Custom Colors (Existing vs New) */}
