@@ -203,6 +203,7 @@ export interface SldEdge {
   cbPosRatio?: number;
   labelOffsetX?: number;
   labelOffsetY?: number;
+  customCableText?: string;
   waypoints?: { x: number; y: number }[];
   status?: WorkStatus;
   wireColor?: string;

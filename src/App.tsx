@@ -712,7 +712,17 @@ export function App() {
   const handleConnectNodes = (
     fromId: string,
     toId: string,
-    waypoints?: { x: number; y: number }[]
+    waypoints?: { x: number; y: number }[],
+    opts?: {
+      fromOffsetX?: number;
+      toOffsetX?: number;
+      branchCb?: {
+        type: 'MCB' | 'MCCB' | 'ACB' | 'RCBO' | 'LBS' | 'FUSE';
+        ratingA: number;
+        poles: 1 | 3 | 4;
+        icuKa: number;
+      };
+    }
   ) => {
     const id = `e-${Date.now().toString(36)}`;
     const fdrNo = `F${edges.length + 1}`;
@@ -725,17 +735,29 @@ export function App() {
       fdrNo,
       fromId,
       toId,
+      fromOffsetX: opts?.fromOffsetX,
+      toOffsetX: opts?.toOffsetX,
       waypoints: waypoints && waypoints.length > 0 ? waypoints : undefined,
-      cb: {
-        type: needsRcd ? 'RCBO' : 'MCCB',
-        ratingA: 32,
-        poles: is1P ? 1 : 3,
-        icuKa: 10,
-        curve: 'C',
-        rcdMa: needsRcd ? 30 : undefined,
-        normalState: 'NC',
-        autoSize: true,
-      },
+      cb: opts?.branchCb
+        ? {
+            type: opts.branchCb.type,
+            ratingA: opts.branchCb.ratingA,
+            poles: opts.branchCb.poles,
+            icuKa: opts.branchCb.icuKa,
+            curve: 'C',
+            normalState: 'NC',
+            autoSize: false,
+          }
+        : {
+            type: needsRcd ? 'RCBO' : 'MCCB',
+            ratingA: 32,
+            poles: is1P ? 1 : 3,
+            icuKa: 10,
+            curve: 'C',
+            rcdMa: needsRcd ? 30 : undefined,
+            normalState: 'NC',
+            autoSize: true,
+          },
       cable: {
         type: 'IEC01',
         coresPerRun: is1P ? 2 : 4,

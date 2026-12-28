@@ -61,10 +61,25 @@ interface SldCanvasProps {
       cbPosRatio?: number;
       labelOffsetX?: number;
       labelOffsetY?: number;
+      customCableText?: string;
       waypoints?: { x: number; y: number }[];
     }
   ) => void;
-  onConnectNodes: (fromId: string, toId: string, waypoints?: { x: number; y: number }[]) => void;
+  onConnectNodes: (
+    fromId: string,
+    toId: string,
+    waypoints?: { x: number; y: number }[],
+    opts?: {
+      fromOffsetX?: number;
+      toOffsetX?: number;
+      branchCb?: {
+        type: 'MCB' | 'MCCB' | 'ACB' | 'RCBO' | 'LBS' | 'FUSE';
+        ratingA: number;
+        poles: 1 | 3 | 4;
+        icuKa: number;
+      };
+    }
+  ) => void;
   svgRef?: React.RefObject<SVGSVGElement | null>;
 }
 
@@ -166,6 +181,32 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
     kind: 'edge' | 'free';
     id: string;
     index: number;
+  } | null>(null);
+  const [editingEdgeLabelId, setEditingEdgeLabelId] = useState<string | null>(null);
+  const [editingEdgeText, setEditingEdgeText] = useState('');
+  const [connectSourcePort, setConnectSourcePort] = useState<{
+    nodeId: string;
+    fromOffsetX?: number;
+    branchCb?: {
+      type: 'MCB' | 'MCCB' | 'ACB' | 'RCBO' | 'LBS' | 'FUSE';
+      ratingA: number;
+      poles: 1 | 3 | 4;
+      icuKa: number;
+    };
+  } | null>(null);
+  const [wireDrag, setWireDrag] = useState<{
+    fromId: string;
+    fromX: number;
+    fromY: number;
+    fromOffsetX?: number;
+    branchCb?: {
+      type: 'MCB' | 'MCCB' | 'ACB' | 'RCBO' | 'LBS' | 'FUSE';
+      ratingA: number;
+      poles: 1 | 3 | 4;
+      icuKa: number;
+    };
+    cursorX: number;
+    cursorY: number;
   } | null>(null);
 
   const circuitMap = new Map<string, CircuitCalcResult>(
@@ -458,11 +499,37 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
         onUpdateEdgeRoute(draggingEdge.id, { midOffsetY: snapped });
       } else if (draggingEdge.mode === 'fromX') {
         const dx = pt.x - draggingEdge.startX;
-        const snapped = Math.round((draggingEdge.origVal + dx) / 5) * 5;
+        let snapped = Math.round((draggingEdge.origVal + dx) / 5) * 5;
+        const edgeObj = edges.find((ed) => ed.id === draggingEdge.id);
+        const fromNode = edgeObj ? nodeMap.get(edgeObj.fromId) : undefined;
+        if (fromNode && fromNode.props.branches?.length && fromNode.props.busLayout !== 'loadcenter') {
+          const brCount = fromNode.props.branches.length;
+          const spacing = (fromNode.width - 28) / Math.max(1, brCount);
+          for (let i = 0; i < brCount; i++) {
+            const brOff = 14 + spacing * i + spacing / 2 - fromNode.width / 2;
+            if (Math.abs(snapped - brOff) <= 10) {
+              snapped = Number(brOff.toFixed(1));
+              break;
+            }
+          }
+        }
         onUpdateEdgeRoute(draggingEdge.id, { fromOffsetX: snapped });
       } else if (draggingEdge.mode === 'toX') {
         const dx = pt.x - draggingEdge.startX;
-        const snapped = Math.round((draggingEdge.origVal + dx) / 5) * 5;
+        let snapped = Math.round((draggingEdge.origVal + dx) / 5) * 5;
+        const edgeObj = edges.find((ed) => ed.id === draggingEdge.id);
+        const toNode = edgeObj ? nodeMap.get(edgeObj.toId) : undefined;
+        const toMains = toNode ? (toNode.props.mainCbs ?? (toNode.props.mainCb ? [toNode.props.mainCb] : [])) : [];
+        if (toNode && toMains.length > 0) {
+          const mSpacing = (toNode.width - 24) / Math.max(1, toMains.length);
+          for (let i = 0; i < toMains.length; i++) {
+            const mOff = 12 + mSpacing * i + mSpacing / 2 - toNode.width / 2;
+            if (Math.abs(snapped - mOff) <= 10) {
+              snapped = Number(mOff.toFixed(1));
+              break;
+            }
+          }
+        }
         onUpdateEdgeRoute(draggingEdge.id, { toOffsetX: snapped });
       } else if (draggingEdge.mode === 'label') {
         const dx = pt.x - draggingEdge.startX;
@@ -497,6 +564,9 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
       } else {
         onMoveNode(draggingNode.id, snappedX, snappedY);
       }
+    } else if (wireDrag) {
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      setWireDrag({ ...wireDrag, cursorX: pt.x, cursorY: pt.y });
     } else if (isPanning) {
       setPan({
         x: isPanning.origX + (e.clientX - isPanning.startX),
@@ -505,7 +575,48 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
     }
   };
 
-  const handleMouseUp = () => {
+  const handleMouseUp = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (wireDrag) {
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      let matchedNode: SldNode | undefined;
+      let matchedToOffsetX: number | undefined;
+      for (const n of nodes) {
+        if (n.id === wireDrag.fromId) continue;
+        const mains = n.props.mainCbs ?? (n.props.mainCb ? [n.props.mainCb] : []);
+        if (mains.length > 0) {
+          const mSpacing = (n.width - 24) / Math.max(1, mains.length);
+          for (let i = 0; i < mains.length; i++) {
+            const mx = n.x + 12 + mSpacing * i + mSpacing / 2;
+            const my = n.y + 4;
+            if (Math.hypot(pt.x - mx, pt.y - my) <= 18) {
+              matchedNode = n;
+              matchedToOffsetX = Number((mx - (n.x + n.width / 2)).toFixed(1));
+              break;
+            }
+          }
+        }
+        if (matchedNode) break;
+      }
+      if (!matchedNode) {
+        matchedNode = nodes.find(
+          (n) =>
+            n.id !== wireDrag.fromId &&
+            pt.x >= n.x - 8 &&
+            pt.x <= n.x + n.width + 8 &&
+            pt.y >= n.y - 12 &&
+            pt.y <= n.y + n.height + 8
+        );
+      }
+      if (matchedNode) {
+        onConnectNodes(wireDrag.fromId, matchedNode.id, undefined, {
+          fromOffsetX: wireDrag.fromOffsetX,
+          toOffsetX: matchedToOffsetX,
+          branchCb: wireDrag.branchCb,
+        });
+      }
+      setWireDrag(null);
+      return;
+    }
     if (marquee) {
       const minX = Math.min(marquee.startX, marquee.currX);
       const maxX = Math.max(marquee.startX, marquee.currX);
@@ -836,14 +947,16 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                     strokeWidth={m.workStatus === 'new' ? 1.8 : 1.5}
                     strokeDasharray={m.workStatus === 'existing' ? '3 2' : undefined}
                   />
-                  <rect x={-6} y={-6} width={12} height={12} fill={mBoxFill} stroke={mColor} strokeWidth={1.3} />
-                  <line x1={-3} y1={-3} x2={3} y2={3} stroke={mColor} strokeWidth={1.1} />
-                  <line x1={3} y1={-3} x2={-3} y2={3} stroke={mColor} strokeWidth={1.1} />
-                  <text x={9} y={-1} fill={m.color || m.workStatus ? mColor : th.textSub} fontSize={5.8} fontWeight="bold">
-                    {m.targetLabel.slice(0, 10)}
+                  {/* Arc Circuit Breaker Symbol */}
+                  <rect x={-3} y={-7} width={6} height={14} fill={mBoxFill} />
+                  <path d="M 1 -5.5 A 6 6 0 0 1 1 5.5" fill="none" stroke={mColor} strokeWidth={1.4} />
+                  <circle cx={0} cy={-6.5} r={1.8} fill={mBoxFill} stroke={mColor} strokeWidth={1.1} />
+                  <circle cx={0} cy={6.5} r={1.8} fill={mBoxFill} stroke={mColor} strokeWidth={1.1} />
+                  <text x={9} y={-1.5} fill={m.color || m.workStatus ? mColor : th.textMain} fontSize={5.8} fontWeight="bold">
+                    {m.poles}P,{m.ratingA} AT
                   </text>
-                  <text x={9} y={6.5} fill={m.color || m.workStatus ? mColor : th.textMain} fontSize={6} fontWeight="bold">
-                    {m.type} {m.ratingA}A {m.poles}P
+                  <text x={9} y={6} fill={m.color || m.workStatus ? mColor : th.textSub} fontSize={5.4} fontWeight="600">
+                    IC&gt; {m.icuKa} KA
                   </text>
                 </g>
               );
@@ -903,11 +1016,12 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                     <circle cx={cbOffset} cy={0} r={3.5} fill={brBoxFill} stroke={brColor} strokeWidth={1} />
                   ) : (
                     <g transform={`translate(${cbOffset}, 0)`}>
-                      <rect x={-5} y={-5} width={10} height={10} fill={brBoxFill} stroke={brColor} strokeWidth={1.2} />
-                      <line x1={-2.5} y1={-2.5} x2={2.5} y2={2.5} stroke={brColor} strokeWidth={1} />
-                      <line x1={2.5} y1={-2.5} x2={-2.5} y2={2.5} stroke={brColor} strokeWidth={1} />
-                      <text x={0} y={-8} textAnchor="middle" fill={hasCustom ? brColor : th.textMain} fontSize={5.8} fontWeight="bold">
-                        {br.circuitNo}. {br.ratingA}A
+                      <rect x={-6} y={-3} width={12} height={6} fill={brBoxFill} />
+                      <path d="M -4.5 -1 A 5 5 0 0 1 4.5 -1" fill="none" stroke={brColor} strokeWidth={1.2} />
+                      <circle cx={-5.5} cy={0} r={1.5} fill={brBoxFill} stroke={brColor} strokeWidth={1} />
+                      <circle cx={5.5} cy={0} r={1.5} fill={brBoxFill} stroke={brColor} strokeWidth={1} />
+                      <text x={0} y={-8} textAnchor="middle" fill={hasCustom ? brColor : th.textMain} fontSize={5.6} fontWeight="bold">
+                        {br.circuitNo}. {br.poles}P,{br.ratingA}AT
                       </text>
                     </g>
                   )}
@@ -966,14 +1080,16 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                     strokeWidth={m.workStatus === 'new' ? 1.6 : 1.3}
                     strokeDasharray={m.workStatus === 'existing' ? '3 2' : undefined}
                   />
-                  <rect x={-6} y={-6} width={12} height={12} fill={mBoxFill} stroke={mColor} strokeWidth={1.2} />
-                  <line x1={-3} y1={-3} x2={3} y2={3} stroke={mColor} strokeWidth={1.1} />
-                  <line x1={3} y1={-3} x2={-3} y2={3} stroke={mColor} strokeWidth={1.1} />
-                  <text x={9} y={-1} fill={hasCustom ? mColor : th.textSub} fontSize={5.8} fontWeight="bold">
-                    {m.targetLabel.slice(0, 10)}
+                  {/* Arc Circuit Breaker Symbol */}
+                  <rect x={-3} y={-7} width={6} height={14} fill={mBoxFill} />
+                  <path d="M 1 -5.5 A 6 6 0 0 1 1 5.5" fill="none" stroke={mColor} strokeWidth={1.4} />
+                  <circle cx={0} cy={-6.5} r={1.8} fill={mBoxFill} stroke={mColor} strokeWidth={1.1} />
+                  <circle cx={0} cy={6.5} r={1.8} fill={mBoxFill} stroke={mColor} strokeWidth={1.1} />
+                  <text x={9} y={-1.5} fill={hasCustom ? mColor : th.textMain} fontSize={5.8} fontWeight="bold">
+                    {m.poles}P,{m.ratingA} AT
                   </text>
-                  <text x={9} y={6.5} fill={hasCustom ? mColor : th.textMain} fontSize={6} fontWeight="bold">
-                    {m.type} {m.ratingA}A {m.poles}P
+                  <text x={9} y={6} fill={hasCustom ? mColor : th.textSub} fontSize={5.4} fontWeight="600">
+                    IC&gt; {m.icuKa} KA
                   </text>
                 </g>
               );
@@ -1039,11 +1155,15 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                       <circle cx={0} cy={16} r={3} fill={brBoxFill} stroke={brColor} strokeWidth={1} />
                     ) : (
                       <g transform="translate(0, 16)">
-                        <rect x={-5} y={-5} width={10} height={10} fill={brBoxFill} stroke={brColor} strokeWidth={1.2} />
-                        <line x1={-2.5} y1={-2.5} x2={2.5} y2={2.5} stroke={brColor} strokeWidth={1} />
-                        <line x1={2.5} y1={-2.5} x2={-2.5} y2={2.5} stroke={brColor} strokeWidth={1} />
-                        <text x={7} y={1} fill={hasCustom ? brColor : th.textMain} fontSize={5.5} fontWeight="bold">
-                          {br.ratingA}A
+                        <rect x={-2.5} y={-6} width={5} height={12} fill={brBoxFill} />
+                        <path d="M 0.8 -4.8 A 5.2 5.2 0 0 1 0.8 4.8" fill="none" stroke={brColor} strokeWidth={1.2} />
+                        <circle cx={0} cy={-5.5} r={1.5} fill={brBoxFill} stroke={brColor} strokeWidth={1} />
+                        <circle cx={0} cy={5.5} r={1.5} fill={brBoxFill} stroke={brColor} strokeWidth={1} />
+                        <text x={7.5} y={-1} fill={hasCustom ? brColor : th.textMain} fontSize={5.2} fontWeight="bold">
+                          {br.poles}P,{br.ratingA} AT
+                        </text>
+                        <text x={7.5} y={5} fill={hasCustom ? brColor : th.textSub} fontSize={4.8} fontWeight="600">
+                          IC&gt; {br.icuKa} KA
                         </text>
                       </g>
                     )}
@@ -1586,13 +1706,64 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
               autoToOffset = mx - to.width / 2;
             }
 
-            const fromOffX = edge.fromOffsetX ?? autoSpread;
+            const fromBranches = from.props.branches ?? [];
+            let autoFromOffset = autoSpread;
+            if (fromBranches.length > 1 && samePairEdges.length > 1 && from.props.busLayout !== 'loadcenter') {
+              const bIdx = Math.min(pairIdx, fromBranches.length - 1);
+              const bSpacing = (from.width - 28) / Math.max(1, fromBranches.length);
+              const bx = 14 + bSpacing * bIdx + bSpacing / 2;
+              autoFromOffset = bx - from.width / 2;
+            }
+
+            const fromOffX = edge.fromOffsetX ?? autoFromOffset;
             const toOffX = edge.toOffsetX ?? autoToOffset;
 
-            const x1 = isTie ? from.x + from.width : from.x + from.width / 2 + fromOffX;
-            const y1 = isTie ? from.y + from.height / 2 : from.y + from.height;
-            const x2 = isTie ? to.x : to.x + to.width / 2 + toOffX;
-            const y2 = isTie ? to.y + to.height / 2 : to.y;
+            const fromMains = from.props.mainCbs ?? (from.props.mainCb ? [from.props.mainCb] : []);
+            const fromBusY = fromMains.length > 0 ? 38 : 14;
+            let snappedFromY = from.y + from.height;
+            let snappedFromX = from.x + from.width / 2 + fromOffX;
+            if (fromBranches.length > 0 && from.props.busLayout !== 'loadcenter') {
+              const bSpacing = (from.width - 28) / Math.max(1, fromBranches.length);
+              let bestDiff = Infinity;
+              let bestBxOff = fromOffX;
+              fromBranches.forEach((_, idx) => {
+                const bxOff = 14 + bSpacing * idx + bSpacing / 2 - from.width / 2;
+                const d = Math.abs(fromOffX - bxOff);
+                if (d < bestDiff) {
+                  bestDiff = d;
+                  bestBxOff = bxOff;
+                }
+              });
+              if (bestDiff <= 18) {
+                snappedFromY = from.y + fromBusY + 42;
+                snappedFromX = from.x + from.width / 2 + bestBxOff;
+              }
+            }
+
+            let snappedToY = to.y;
+            let snappedToX = to.x + to.width / 2 + toOffX;
+            if (toMains.length > 0) {
+              const mSpacing = (to.width - 24) / Math.max(1, toMains.length);
+              let bestDiff = Infinity;
+              let bestMxOff = toOffX;
+              toMains.forEach((_, idx) => {
+                const mxOff = 12 + mSpacing * idx + mSpacing / 2 - to.width / 2;
+                const d = Math.abs(toOffX - mxOff);
+                if (d < bestDiff) {
+                  bestDiff = d;
+                  bestMxOff = mxOff;
+                }
+              });
+              if (bestDiff <= 18) {
+                snappedToY = to.y + 4;
+                snappedToX = to.x + to.width / 2 + bestMxOff;
+              }
+            }
+
+            const x1 = isTie ? from.x + from.width : snappedFromX;
+            const y1 = isTie ? from.y + from.height / 2 : snappedFromY;
+            const x2 = isTie ? to.x : snappedToX;
+            const y2 = isTie ? to.y + to.height / 2 : snappedToY;
 
             const baseMidY =
               y2 >= y1 + 30 ? (y1 + y2) / 2 : Math.max(y1, y2) + 28;
@@ -1842,7 +2013,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   </g>
                 )}
 
-                {/* Authentic AIS Draw-out ACB / MCCB / LBS Symbol (draggable vertically along leg) */}
+                {/* Circuit Breaker Arc Symbol (matching standard SLD symbol) */}
                 <g
                   transform={`translate(${cbX}, ${cbY})`}
                   className={!isTie ? 'cursor-ns-resize' : 'cursor-pointer'}
@@ -1870,61 +2041,133 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   {isDrawoutAcb && (
                     <>
                       {/* Draw-out cradle arrows */}
-                      <polyline points="-12,-10 -9,-13 -6,-10" fill="none" stroke={strokeColor} strokeWidth={1.1} />
-                      <polyline points="6,-10 9,-13 12,-10" fill="none" stroke={strokeColor} strokeWidth={1.1} />
-                      <polyline points="-12,10 -9,13 -6,10" fill="none" stroke={strokeColor} strokeWidth={1.1} />
-                      <polyline points="6,10 9,13 12,10" fill="none" stroke={strokeColor} strokeWidth={1.1} />
+                      <polyline points="-10,-11 -7,-14 -4,-11" fill="none" stroke={strokeColor} strokeWidth={1.1} />
+                      <polyline points="4,-11 7,-14 10,-11" fill="none" stroke={strokeColor} strokeWidth={1.1} />
+                      <polyline points="-10,11 -7,14 -4,11" fill="none" stroke={strokeColor} strokeWidth={1.1} />
+                      <polyline points="4,11 7,14 10,11" fill="none" stroke={strokeColor} strokeWidth={1.1} />
                     </>
                   )}
-                  <rect
-                    x={-8}
-                    y={-8}
-                    width={16}
-                    height={16}
-                    fill={th.boxBg}
-                    stroke={strokeColor}
-                    strokeWidth={1.5}
-                  />
-                  <line x1={-4} y1={-4} x2={4} y2={4} stroke={strokeColor} strokeWidth={1.4} />
-                  <line x1={4} y1={-4} x2={-4} y2={4} stroke={strokeColor} strokeWidth={1.4} />
-                  {/* CB-ST auxiliary contact tag */}
-                  <rect x={-22} y={-5} width={12} height={10} fill={th.boxBg} stroke={strokeColor} strokeWidth={0.8} />
-                  <text x={-16} y={2.5} textAnchor="middle" fill={strokeColor} fontSize={5.5} fontWeight="bold">
-                    CB
-                  </text>
+                  {isTie ? (
+                    <g>
+                      <rect x={-9} y={-4} width={18} height={8} fill={th.bg} />
+                      <path d="M -6.8 -1.2 A 7.5 7.5 0 0 1 6.8 -1.2" fill="none" stroke={strokeColor} strokeWidth={1.5} />
+                      <circle cx={-8} cy={0} r={2.3} fill={th.boxBg} stroke={strokeColor} strokeWidth={1.3} />
+                      <circle cx={8} cy={0} r={2.3} fill={th.boxBg} stroke={strokeColor} strokeWidth={1.3} />
+                    </g>
+                  ) : (
+                    <g>
+                      <rect x={-4} y={-9} width={8} height={18} fill={th.bg} />
+                      <path d="M 1.2 -6.8 A 7.5 7.5 0 0 1 1.2 6.8" fill="none" stroke={strokeColor} strokeWidth={1.5} />
+                      <circle cx={0} cy={-8} r={2.3} fill={th.boxBg} stroke={strokeColor} strokeWidth={1.3} />
+                      <circle cx={0} cy={8} r={2.3} fill={th.boxBg} stroke={strokeColor} strokeWidth={1.3} />
+                    </g>
+                  )}
+                  {/* Breaker Rating Text next to arc */}
+                  {(() => {
+                    const cbInA = calc ? calc.inA : edge.cb.ratingA;
+                    const cbIcu = calc ? calc.icuKa : edge.cb.icuKa;
+                    const rcdTag = edge.cb.rcdMa ? ` ${edge.cb.rcdMa}mA` : '';
+                    const noTag = edge.cb.normalState === 'NO' ? ' (NO)' : '';
+                    const tx = isTie ? 0 : 11;
+                    const ty1 = isTie ? -14 : -1.5;
+                    const ty2 = isTie ? -6 : 6.5;
+                    return (
+                      <g textAnchor={isTie ? 'middle' : 'start'}>
+                        <text x={tx} y={ty1} fill={th.textMain} fontSize={7.2} fontWeight="700">
+                          {edge.cb.poles}P,{cbInA} AT{rcdTag}{noTag}
+                        </text>
+                        <text x={tx} y={ty2} fill={th.textSub} fontSize={6.8} fontWeight="600">
+                          IC&gt; {cbIcu} KA
+                        </text>
+                      </g>
+                    );
+                  })()}
                 </g>
 
-                {/* Feeder Annotation (draggable freely in X/Y to avoid overlaps) */}
+                {/* Feeder Cable & Raceway Callout (oval ring + leader + vertical bar, double-click to edit directly) */}
                 {(() => {
                   const lblOffX = edge.labelOffsetX ?? 0;
                   const lblOffY = edge.labelOffsetY ?? 0;
-                  const lblX = cbX + 12 + lblOffX;
-                  const lblY = cbY + lblOffY;
+                  const anchorX = cbX;
+                  const anchorY = isTie ? cbY + 14 : cbY + 26;
+                  const lblX = anchorX + 18 + lblOffX;
+                  const lblY = anchorY + lblOffY;
                   const isMoved = Math.abs(lblOffX) > 4 || Math.abs(lblOffY) > 4;
-                  const subText = calc
-                    ? `${calc.cableDesc} · ${calc.racewayDesc} · ${calc.lengthM}m · VD ${calc.vdPercent.toFixed(2)}%`
-                    : `${edge.cable.type} ${edge.cable.coresPerRun * edge.cable.parallelRuns}×${edge.cable.sizeMm2} + G${edge.cable.groundSizeMm2} · ${edge.cable.racewayType === 'NONE' ? '-' : `${edge.cable.racewaySize} ${edge.cable.racewayType}`} · ${edge.cable.lengthM}m`;
-                  const estW = subText.length * 4.5 + 10;
+
+                  const rwMap: Record<string, string> = {
+                    WW: 'WIREWAY',
+                    CY: 'CABLE TRAY',
+                    IMC: 'IMC',
+                    EMT: 'EMT',
+                    HDPE: 'HDPE',
+                    FREE_AIR: 'FREE AIR',
+                  };
+                  const pRuns = edge.cable.parallelRuns;
+                  const sMm2 = edge.cable.sizeMm2;
+                  const nMm2 = edge.cable.neutralSizeMm2;
+                  const gMm2 = edge.cable.groundSizeMm2;
+                  const cType = edge.cable.type;
+                  const rwTypeLabel = rwMap[edge.cable.racewayType] ?? edge.cable.racewayType;
+                  const defaultLines: string[] = [];
+                  if (pRuns > 1) {
+                    defaultLines.push(`${pRuns} SETS OF`);
+                  }
+                  if (nMm2 > 0) {
+                    defaultLines.push(`(${edge.cable.coresPerRun}x${sMm2}-${cType}`);
+                    defaultLines.push(`1x${nMm2}-${cType}/N${gMm2 > 0 ? `,1x${gMm2}/G` : ''})`);
+                  } else {
+                    defaultLines.push(
+                      `(${edge.cable.coresPerRun}x${sMm2}-${cType}${gMm2 > 0 ? ` + G${gMm2}` : ''})`
+                    );
+                  }
+                  if (edge.cable.racewayType !== 'NONE') {
+                    defaultLines.push(`IN ${edge.cable.racewaySize} ${rwTypeLabel}`);
+                  }
+                  if (calc) {
+                    defaultLines.push(`${calc.lengthM}m · VD ${calc.vdPercent.toFixed(2)}%`);
+                  } else {
+                    defaultLines.push(`${edge.cable.lengthM}m`);
+                  }
+
+                  const activeText =
+                    edge.customCableText !== undefined && edge.customCableText.trim() !== ''
+                      ? edge.customCableText
+                      : defaultLines.join('\n');
+                  const lines = activeText.split('\n');
+                  const lineH = 9.5;
+                  const blockH = Math.max(18, lines.length * lineH);
+                  const maxLineLen = Math.max(...lines.map((l) => l.length), 10);
+                  const estW = maxLineLen * 4.7 + 12;
+                  const isEditingThis = editingEdgeLabelId === edge.id;
 
                   return (
                     <>
-                      {isMoved && (
-                        <line
-                          x1={cbX}
-                          y1={cbY}
-                          x2={lblX - 2}
-                          y2={lblY}
-                          stroke={isSelected ? th.accent : th.textSub}
-                          strokeWidth={0.9}
-                          strokeDasharray="3 2"
-                          opacity={isSelected ? 0.9 : 0.45}
-                          pointerEvents="none"
-                        />
-                      )}
+                      {/* Oval ring around wire + leader line to callout bar */}
+                      <ellipse
+                        cx={anchorX}
+                        cy={anchorY}
+                        rx={5.5}
+                        ry={2.3}
+                        fill="none"
+                        stroke={strokeColor}
+                        strokeWidth={1.1}
+                        pointerEvents="none"
+                      />
+                      <line
+                        x1={anchorX + 5.5}
+                        y1={anchorY}
+                        x2={lblX - 4}
+                        y2={lblY}
+                        stroke={isMoved ? (isSelected ? th.accent : th.textSub) : strokeColor}
+                        strokeWidth={1}
+                        strokeDasharray={isMoved ? '3 2' : undefined}
+                        pointerEvents="none"
+                      />
                       <g
                         transform={`translate(${lblX}, ${lblY})`}
                         className="cursor-move"
                         onMouseDown={(e) => {
+                          if (isEditingThis) return;
                           e.stopPropagation();
                           onSelectEdge(edge.id);
                           onSelectNode(null);
@@ -1946,14 +2189,15 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                         }}
                         onDoubleClick={(e) => {
                           e.stopPropagation();
-                          onUpdateEdgeRoute(edge.id, { labelOffsetX: 0, labelOffsetY: 0 });
+                          setEditingEdgeLabelId(edge.id);
+                          setEditingEdgeText(activeText);
                         }}
                       >
                         <rect
                           x={-4}
-                          y={-7}
-                          width={estW}
-                          height={15}
+                          y={-blockH / 2 - 2}
+                          width={estW + 4}
+                          height={blockH + 4}
                           rx={3}
                           fill={th.boxBg}
                           fillOpacity={0.92}
@@ -1961,9 +2205,56 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                           strokeWidth={isSelected ? 1 : 0}
                           strokeDasharray={isSelected ? '3 2' : undefined}
                         />
-                        <text y={3} fill={th.textMain} fontSize={8.2} fontWeight="600">
-                          {subText}
-                        </text>
+                        {/* Vertical callout bar */}
+                        <line
+                          x1={-4}
+                          y1={-blockH / 2 + 1}
+                          x2={-4}
+                          y2={blockH / 2 - 1}
+                          stroke={strokeColor}
+                          strokeWidth={1.2}
+                        />
+                        {isEditingThis ? (
+                          <foreignObject
+                            x={0}
+                            y={-blockH / 2 - 4}
+                            width={Math.max(170, estW + 24)}
+                            height={Math.max(76, blockH + 26)}
+                            onMouseDown={(e) => e.stopPropagation()}
+                          >
+                            <textarea
+                              autoFocus
+                              value={editingEdgeText}
+                              onChange={(e) => setEditingEdgeText(e.target.value)}
+                              onBlur={() => {
+                                onUpdateEdgeRoute(edge.id, { customCableText: editingEdgeText });
+                                setEditingEdgeLabelId(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  setEditingEdgeLabelId(null);
+                                } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                                  onUpdateEdgeRoute(edge.id, { customCableText: editingEdgeText });
+                                  setEditingEdgeLabelId(null);
+                                }
+                              }}
+                              className="w-full h-full p-1 text-[9px] font-mono leading-tight bg-white text-slate-900 border border-sky-500 rounded shadow outline-none resize"
+                            />
+                          </foreignObject>
+                        ) : (
+                          lines.map((lineText, li) => (
+                            <text
+                              key={li}
+                              x={1}
+                              y={-blockH / 2 + 7.5 + li * lineH}
+                              fill={th.textMain}
+                              fontSize={7.6}
+                              fontWeight="600"
+                            >
+                              {lineText}
+                            </text>
+                          ))
+                        )}
                       </g>
                     </>
                   );
@@ -2055,9 +2346,14 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   }
                   if (isConnectMode) {
                     if (!connectSourceId) {
+                      setConnectSourcePort(null);
                       onSelectNode(node.id);
                     } else if (connectSourceId !== node.id) {
-                      onConnectNodes(connectSourceId, node.id);
+                      onConnectNodes(connectSourceId, node.id, undefined, {
+                        fromOffsetX: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.fromOffsetX : undefined,
+                        branchCb: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.branchCb : undefined,
+                      });
+                      setConnectSourcePort(null);
                     }
                     return;
                   }
@@ -2166,6 +2462,135 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                     ? `${busInfo.totalKw.toFixed(1)} kW · Isc ${busInfo.iscKa.toFixed(1)} kA`
                     : node.sublabel ?? ''}
                 </text>
+
+                {/* Interactive Breaker & Node Connection Ports */}
+                {!printScope && (() => {
+                  const nMains = node.props.mainCbs ?? (node.props.mainCb ? [node.props.mainCb] : []);
+                  const nBranches = node.props.branches ?? [];
+                  const nBusY = nMains.length > 0 ? 38 : 14;
+                  const showPorts = isConnectMode || isSingleSelected || Boolean(wireDrag);
+
+                  return (
+                    <g>
+                      {nBranches.length > 0 && node.props.busLayout !== 'loadcenter' ? (
+                        nBranches.map((br, idx) => {
+                          const spacing = (node.width - 28) / Math.max(1, nBranches.length);
+                          const bx = 14 + spacing * idx + spacing / 2;
+                          const by = nBusY + 42;
+                          const offX = Number((bx - node.width / 2).toFixed(1));
+                          const isActiveSrc =
+                            connectSourcePort?.nodeId === node.id &&
+                            connectSourcePort?.fromOffsetX === offX;
+                          return (
+                            <circle
+                              key={`bport-${br.id}`}
+                              cx={bx}
+                              cy={by}
+                              r={showPorts ? 4.5 : 3.2}
+                              fill={isActiveSrc ? '#f59e0b' : '#0ea5e9'}
+                              fillOpacity={showPorts ? 0.92 : 0.28}
+                              stroke="#fff"
+                              strokeWidth={showPorts ? 1.2 : 0.6}
+                              className="cursor-crosshair"
+                              onMouseDown={(e) => {
+                                e.stopPropagation();
+                                if (isConnectMode) {
+                                  if (!connectSourceId) {
+                                    setConnectSourcePort({
+                                      nodeId: node.id,
+                                      fromOffsetX: offX,
+                                      branchCb: {
+                                        type: br.type,
+                                        ratingA: br.ratingA,
+                                        poles: br.poles,
+                                        icuKa: br.icuKa,
+                                      },
+                                    });
+                                    onSelectNode(node.id);
+                                  }
+                                  return;
+                                }
+                                const pt = toCanvasCoords(e.clientX, e.clientY);
+                                setWireDrag({
+                                  fromId: node.id,
+                                  fromX: node.x + bx,
+                                  fromY: node.y + by,
+                                  fromOffsetX: offX,
+                                  branchCb: {
+                                    type: br.type,
+                                    ratingA: br.ratingA,
+                                    poles: br.poles,
+                                    icuKa: br.icuKa,
+                                  },
+                                  cursorX: pt.x,
+                                  cursorY: pt.y,
+                                });
+                              }}
+                            >
+                              <title>{`ลากสายจากเบรกเกอร์ #${br.circuitNo} (${br.poles}P,${br.ratingA} AT)`}</title>
+                            </circle>
+                          );
+                        })
+                      ) : showPorts && (
+                        <circle
+                          cx={node.width / 2}
+                          cy={node.height}
+                          r={4.5}
+                          fill="#0ea5e9"
+                          fillOpacity={0.9}
+                          stroke="#fff"
+                          strokeWidth={1.2}
+                          className="cursor-crosshair"
+                          onMouseDown={(e) => {
+                            e.stopPropagation();
+                            const pt = toCanvasCoords(e.clientX, e.clientY);
+                            setWireDrag({
+                              fromId: node.id,
+                              fromX: node.x + node.width / 2,
+                              fromY: node.y + node.height,
+                              cursorX: pt.x,
+                              cursorY: pt.y,
+                            });
+                          }}
+                        >
+                          <title>ลากสายเชื่อมต่อไปยังอุปกรณ์ปลายทาง</title>
+                        </circle>
+                      )}
+
+                      {nMains.length > 0 && showPorts && nMains.map((m, idx) => {
+                        const mSpacing = (node.width - 24) / Math.max(1, nMains.length);
+                        const mx = 12 + mSpacing * idx + mSpacing / 2;
+                        const offX = Number((mx - node.width / 2).toFixed(1));
+                        return (
+                          <circle
+                            key={`mport-${m.id}`}
+                            cx={mx}
+                            cy={4}
+                            r={4.5}
+                            fill="#10b981"
+                            fillOpacity={0.9}
+                            stroke="#fff"
+                            strokeWidth={1.2}
+                            className="cursor-crosshair"
+                            onClick={(e) => {
+                              if (isConnectMode && connectSourceId && connectSourceId !== node.id) {
+                                e.stopPropagation();
+                                onConnectNodes(connectSourceId, node.id, undefined, {
+                                  fromOffsetX: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.fromOffsetX : undefined,
+                                  toOffsetX: offX,
+                                  branchCb: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.branchCb : undefined,
+                                });
+                                setConnectSourcePort(null);
+                              }
+                            }}
+                          >
+                            <title>{`เชื่อมต่อเข้า Main CB (${m.poles}P,${m.ratingA} AT)`}</title>
+                          </circle>
+                        );
+                      })}
+                    </g>
+                  );
+                })()}
 
                 {/* Resize Handles when Node is Selected */}
                 {isSingleSelected && (
@@ -2304,6 +2729,18 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
           })}
 
           {/* Live AutoCAD Polyline Rubber-Band Preview */}
+          {/* Live Drag-to-Connect Wire Preview */}
+          {wireDrag && (() => {
+            const midY = (wireDrag.fromY + wireDrag.cursorY) / 2;
+            const d = `M ${wireDrag.fromX} ${wireDrag.fromY} L ${wireDrag.fromX} ${midY} L ${wireDrag.cursorX} ${midY} L ${wireDrag.cursorX} ${wireDrag.cursorY}`;
+            return (
+              <g pointerEvents="none">
+                <path d={d} fill="none" stroke="#0ea5e9" strokeWidth={2} strokeDasharray="5 3" />
+                <circle cx={wireDrag.cursorX} cy={wireDrag.cursorY} r={4} fill="#0ea5e9" />
+              </g>
+            );
+          })()}
+
           {polyDraft && (() => {
             const basePts = polyDraft.sourceNodeId
               ? [polyDraft.anchor, ...polyDraft.points]

@@ -251,9 +251,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 className="w-full mt-0.5 bg-slate-900 border border-slate-700 rounded px-2 py-1"
               >
                 <option value="IEC01">IEC01 (THW 70°C)</option>
+                <option value="THW">THW</option>
                 <option value="CV">CV (XLPE 90°C)</option>
                 <option value="CV-FD">CV-FD (ทนไฟ)</option>
                 <option value="XLPE">XLPE (MV/HV)</option>
+                <option value="NYY">NYY</option>
+                <option value="SAC">SAC</option>
               </select>
             </div>
             <div>
@@ -290,7 +293,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               </select>
             </div>
             <div>
-              <label className="text-[11px] text-slate-400">จำนวนเส้นขนาน (Runs)</label>
+              <label className="text-[11px] text-slate-400">จำนวนเส้นขนาน (Sets)</label>
               <input
                 type="number"
                 min={1}
@@ -304,6 +307,51 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 }
                 className="w-full mt-0.5 bg-slate-900 border border-slate-700 rounded px-2 py-1 disabled:opacity-50"
               />
+            </div>
+            <div>
+              <label className="text-[11px] text-slate-400">สายเฟส/ชุด (Cores)</label>
+              <input
+                type="number"
+                min={1}
+                max={4}
+                value={selectedEdge.cable.coresPerRun}
+                onChange={(e) =>
+                  onUpdateEdge(selectedEdge.id, {
+                    cable: { ...selectedEdge.cable, coresPerRun: Number(e.target.value) || 1 },
+                  })
+                }
+                className="w-full mt-0.5 bg-slate-900 border border-slate-700 rounded px-2 py-1"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-1">
+              <div>
+                <label className="text-[11px] text-slate-400">N (mm²)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={selectedEdge.cable.neutralSizeMm2}
+                  onChange={(e) =>
+                    onUpdateEdge(selectedEdge.id, {
+                      cable: { ...selectedEdge.cable, neutralSizeMm2: Number(e.target.value) || 0 },
+                    })
+                  }
+                  className="w-full mt-0.5 bg-slate-900 border border-slate-700 rounded px-1.5 py-1"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-slate-400">G (mm²)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={selectedEdge.cable.groundSizeMm2}
+                  onChange={(e) =>
+                    onUpdateEdge(selectedEdge.id, {
+                      cable: { ...selectedEdge.cable, groundSizeMm2: Number(e.target.value) || 0 },
+                    })
+                  }
+                  className="w-full mt-0.5 bg-slate-900 border border-slate-700 rounded px-1.5 py-1"
+                />
+              </div>
             </div>
             <div>
               <label className="text-[11px] text-slate-400">ราง/ท่อ (Raceway)</label>
@@ -321,6 +369,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 <option value="IMC">IMC (ท่อเหล็กหนา)</option>
                 <option value="EMT">EMT (ท่อเหล็กบาง)</option>
                 <option value="HDPE">HDPE (ร้อยท่อใต้ดิน)</option>
+                <option value="FREE_AIR">Free Air</option>
                 <option value="NONE">ไม่ระบุ</option>
               </select>
             </div>
@@ -352,6 +401,36 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 className="w-full mt-0.5 bg-slate-900 border border-slate-700 rounded px-2 py-1"
               />
             </div>
+          </div>
+
+          {/* Direct Custom Cable / Conduit / Wireway Text */}
+          <div className="pt-1">
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-[11px] text-sky-300 font-medium">
+                ข้อความสายไฟ / ท่อ / Wireway (แก้ไขตรง)
+              </label>
+              {selectedEdge.customCableText !== undefined && (
+                <button
+                  onClick={() => onUpdateEdge(selectedEdge.id, { customCableText: undefined })}
+                  className="text-[10px] text-amber-300 hover:underline"
+                >
+                  รีเซ็ตอัตโนมัติ
+                </button>
+              )}
+            </div>
+            <textarea
+              rows={4}
+              value={selectedEdge.customCableText ?? ''}
+              onChange={(e) =>
+                onUpdateEdge(selectedEdge.id, {
+                  customCableText: e.target.value,
+                })
+              }
+              placeholder={
+                'ดับเบิลคลิกที่ข้อความบนแบบ หรือพิมพ์ที่นี่ เช่น:\n2 SETS OF\n(3x150-THW\n1x150-THW/N)\nIN 150x100mm. CABLE TRAY'
+              }
+              className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-[11px] font-mono leading-snug text-slate-100 placeholder:text-slate-600"
+            />
           </div>
         </div>
 
