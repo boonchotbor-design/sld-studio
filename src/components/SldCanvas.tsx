@@ -176,6 +176,13 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   const [polyOrtho, setPolyOrtho] = useState(true);
   const [polyDraft, setPolyDraft] = useState<{
     sourceNodeId: string | null;
+    fromOffsetX?: number;
+    branchCb?: {
+      type: 'MCB' | 'MCCB' | 'ACB' | 'RCBO' | 'LBS' | 'FUSE';
+      ratingA: number;
+      poles: 1 | 3 | 4;
+      icuKa: number;
+    };
     anchor: { x: number; y: number };
     points: { x: number; y: number }[];
     cursor: { x: number; y: number } | null;
@@ -2505,7 +2512,10 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                         cursor: anchor,
                       });
                     } else if (polyDraft.sourceNodeId && polyDraft.sourceNodeId !== node.id) {
-                      onConnectNodes(polyDraft.sourceNodeId, node.id, polyDraft.points);
+                      onConnectNodes(polyDraft.sourceNodeId, node.id, polyDraft.points, {
+                        fromOffsetX: polyDraft.fromOffsetX,
+                        branchCb: polyDraft.branchCb,
+                      });
                       setPolyDraft(null);
                     } else if (!polyDraft.sourceNodeId) {
                       const endPt = {
@@ -2724,7 +2734,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   const nMains = node.props.mainCbs ?? (node.props.mainCb ? [node.props.mainCb] : []);
                   const nBranches = node.props.branches ?? [];
                   const nBusY = nMains.length > 0 ? 38 : 14;
-                  const showPorts = isConnectMode || isSingleSelected || Boolean(wireDrag);
+                  const showPorts = isConnectMode || isPolylineMode || isSingleSelected || Boolean(wireDrag);
 
                   return (
                     <g>
@@ -2750,6 +2760,31 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                               className="cursor-crosshair"
                               onMouseDown={(e) => {
                                 e.stopPropagation();
+                                if (isPolylineMode) {
+                                  if (!polyDraft) {
+                                    const anchor = { x: node.x + bx, y: node.y + by };
+                                    setPolyDraft({
+                                      sourceNodeId: node.id,
+                                      fromOffsetX: offX,
+                                      branchCb: {
+                                        type: br.type,
+                                        ratingA: br.ratingA,
+                                        poles: br.poles,
+                                        icuKa: br.icuKa,
+                                      },
+                                      anchor,
+                                      points: [],
+                                      cursor: anchor,
+                                    });
+                                  } else if (polyDraft.sourceNodeId && polyDraft.sourceNodeId !== node.id) {
+                                    onConnectNodes(polyDraft.sourceNodeId, node.id, polyDraft.points, {
+                                      fromOffsetX: polyDraft.fromOffsetX,
+                                      branchCb: polyDraft.branchCb,
+                                    });
+                                    setPolyDraft(null);
+                                  }
+                                  return;
+                                }
                                 if (isConnectMode) {
                                   if (!connectSourceId) {
                                     setConnectSourcePort({
@@ -2828,6 +2863,17 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                             stroke="#fff"
                             strokeWidth={1.2}
                             className="cursor-crosshair"
+                            onMouseDown={(e) => {
+                              if (isPolylineMode && polyDraft && polyDraft.sourceNodeId && polyDraft.sourceNodeId !== node.id) {
+                                e.stopPropagation();
+                                onConnectNodes(polyDraft.sourceNodeId, node.id, polyDraft.points, {
+                                  fromOffsetX: polyDraft.fromOffsetX,
+                                  toOffsetX: offX,
+                                  branchCb: polyDraft.branchCb,
+                                });
+                                setPolyDraft(null);
+                              }
+                            }}
                             onClick={(e) => {
                               if (isConnectMode && connectSourceId && connectSourceId !== node.id) {
                                 e.stopPropagation();
