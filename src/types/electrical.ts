@@ -201,6 +201,7 @@ export interface SldEdge {
   fromOffsetX?: number;
   toOffsetX?: number;
   cbPosRatio?: number;
+  showInlineCb?: boolean;
   labelOffsetX?: number;
   labelOffsetY?: number;
   customCableText?: string;

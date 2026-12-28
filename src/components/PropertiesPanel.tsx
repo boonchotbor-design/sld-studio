@@ -134,19 +134,34 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="font-semibold text-slate-300">เครื่องป้องกันกระแสเกิน (CB)</span>
-            <label className="flex items-center gap-1.5 text-[11px] text-sky-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={selectedEdge.cb.autoSize}
-                onChange={(e) =>
-                  onUpdateEdge(selectedEdge.id, {
-                    cb: { ...selectedEdge.cb, autoSize: e.target.checked },
-                  })
-                }
-                className="accent-sky-500"
-              />
-              คำนวณอัตโนมัติ
-            </label>
+            <div className="flex items-center gap-2.5">
+              <label className="flex items-center gap-1 text-[11px] text-amber-300 cursor-pointer" title="แสดงสัญลักษณ์ CB เพิ่มบนเส้นสาย">
+                <input
+                  type="checkbox"
+                  checked={Boolean(selectedEdge.showInlineCb)}
+                  onChange={(e) =>
+                    onUpdateEdge(selectedEdge.id, {
+                      showInlineCb: e.target.checked,
+                    })
+                  }
+                  className="accent-amber-500"
+                />
+                แสดง CB บนสาย
+              </label>
+              <label className="flex items-center gap-1 text-[11px] text-sky-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={selectedEdge.cb.autoSize}
+                  onChange={(e) =>
+                    onUpdateEdge(selectedEdge.id, {
+                      cb: { ...selectedEdge.cb, autoSize: e.target.checked },
+                    })
+                  }
+                  className="accent-sky-500"
+                />
+                อัตโนมัติ
+              </label>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -888,9 +903,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 >
                   <option value="ups_load">IT / UPS Load</option>
                   <option value="pac_hvac">Precision AC (PAC)</option>
+                  <option value="ac">AIR (เครื่องปรับอากาศ)</option>
+                  <option value="rectifier">RECTIFIER (AC/DC)</option>
                   <option value="motor_pump">มอเตอร์ / ปั๊ม</option>
                   <option value="ev_charger">EV Charger</option>
-                  <option value="ac">เครื่องปรับอากาศ</option>
                   <option value="lighting">แสงสว่าง</option>
                   <option value="receptacle">เต้ารับ</option>
                   <option value="water_heater">เครื่องทำน้ำอุ่น</option>

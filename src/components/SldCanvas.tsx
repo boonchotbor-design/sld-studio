@@ -1290,11 +1290,31 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
 
     if (n.type === 'load') {
       const kind = n.props.loadKind ?? 'general';
+      if (kind === 'rectifier') {
+        return (
+          <g transform={`translate(${cx}, 17)`}>
+            <rect x={-16} y={-11} width={32} height={22} fill={th.boxBg} stroke={stroke} strokeWidth={1.4} />
+            <line x1={-16} y1={-11} x2={16} y2={11} stroke={stroke} strokeWidth={1.1} />
+            <line x1={16} y1={-11} x2={-16} y2={11} stroke={stroke} strokeWidth={1.1} />
+            <text x={0} y={3.5} textAnchor="middle" fill={stroke} fontSize={7} fontWeight="bold">
+              RECT
+            </text>
+          </g>
+        );
+      }
+      if (kind === 'ac' || kind === 'pac_hvac') {
+        return (
+          <g transform={`translate(${cx}, 17)`}>
+            <rect x={-16} y={-11} width={32} height={22} fill={th.boxBg} stroke={stroke} strokeWidth={1.4} />
+            <text x={0} y={3.5} textAnchor="middle" fill={stroke} fontSize={8} fontWeight="bold">
+              {kind === 'ac' ? 'AIR' : 'PAC'}
+            </text>
+          </g>
+        );
+      }
       const badge =
         kind === 'motor_pump'
           ? 'M'
-          : kind === 'ac' || kind === 'pac_hvac'
-          ? 'PAC'
           : kind === 'ev_charger'
           ? 'EV'
           : kind === 'water_heater'
@@ -2043,7 +2063,8 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   </g>
                 )}
 
-                {/* Circuit Breaker Arc Symbol (matching standard SLD symbol) */}
+                {/* Inline Circuit Breaker Arc Symbol (only shown when explicitly enabled) */}
+                {edge.showInlineCb && (
                 <g
                   transform={`translate(${cbX}, ${cbY})`}
                   className={!isTie ? 'cursor-ns-resize' : 'cursor-pointer'}
@@ -2113,13 +2134,16 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                     );
                   })()}
                 </g>
+                )}
 
                 {/* Feeder Cable & Raceway Callout (oval ring + leader + vertical bar, double-click to edit directly) */}
                 {(() => {
                   const lblOffX = edge.labelOffsetX ?? 0;
                   const lblOffY = edge.labelOffsetY ?? 0;
                   const anchorX = cbX;
-                  const anchorY = isTie ? cbY + 14 : cbY + 26;
+                  const anchorY = edge.showInlineCb
+                    ? (isTie ? cbY + 14 : cbY + 26)
+                    : cbY;
                   const lblX = anchorX + 18 + lblOffX;
                   const lblY = anchorY + lblOffY;
                   const isMoved = Math.abs(lblOffX) > 4 || Math.abs(lblOffY) > 4;
