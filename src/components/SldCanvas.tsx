@@ -214,6 +214,106 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   );
   const nodeMap = new Map<string, SldNode>(nodes.map((n) => [n.id, n]));
 
+  const resolveEdgeEndpoints = (edge: SldEdge, from: SldNode, to: SldNode) => {
+    const isTie = edge.cb.normalState === 'NO' && from.type === to.type;
+    const samePairEdges = edges.filter(
+      (e) => e.fromId === edge.fromId && e.toId === edge.toId
+    );
+    const pairIdx = samePairEdges.findIndex((e) => e.id === edge.id);
+    const autoSpread =
+      samePairEdges.length > 1
+        ? (pairIdx - (samePairEdges.length - 1) / 2) * 56
+        : 0;
+
+    const toMains = to.props.mainCbs ?? (to.props.mainCb ? [to.props.mainCb] : []);
+    let autoToOffset = autoSpread;
+    if (toMains.length > 1 && samePairEdges.length > 1) {
+      const mIdx = Math.min(pairIdx, toMains.length - 1);
+      const mSpacing = (to.width - 24) / Math.max(1, toMains.length);
+      const mx = 12 + mSpacing * mIdx + mSpacing / 2;
+      autoToOffset = mx - to.width / 2;
+    }
+
+    const fromBranches = from.props.branches ?? [];
+    const outgoingEdges = edges.filter(
+      (e) => e.fromId === edge.fromId && !(e.cb.normalState === 'NO' && from.type === nodeMap.get(e.toId)?.type)
+    );
+    const outIdx = outgoingEdges.findIndex((e) => e.id === edge.id);
+    let autoFromOffset = autoSpread;
+    if (fromBranches.length > 0 && outgoingEdges.length > 1 && from.props.busLayout !== 'loadcenter') {
+      const bIdx = Math.min(Math.max(0, outIdx), fromBranches.length - 1);
+      const bSpacing = (from.width - 28) / Math.max(1, fromBranches.length);
+      const bx = 14 + bSpacing * bIdx + bSpacing / 2;
+      autoFromOffset = bx - from.width / 2;
+    }
+
+    const fromOffX = edge.fromOffsetX ?? autoFromOffset;
+    const toOffX = edge.toOffsetX ?? autoToOffset;
+
+    const fromMains = from.props.mainCbs ?? (from.props.mainCb ? [from.props.mainCb] : []);
+    const fromBusY = fromMains.length > 0 ? 38 : 14;
+    let snappedFromY = from.y + from.height;
+    let snappedFromX = from.x + from.width / 2 + fromOffX;
+    let matchedFromBranch = false;
+    if (fromBranches.length > 0 && from.props.busLayout !== 'loadcenter') {
+      const bSpacing = (from.width - 28) / Math.max(1, fromBranches.length);
+      let bestDiff = Infinity;
+      let bestBxOff = fromOffX;
+      fromBranches.forEach((_, idx) => {
+        const bxOff = 14 + bSpacing * idx + bSpacing / 2 - from.width / 2;
+        const d = Math.abs(fromOffX - bxOff);
+        if (d < bestDiff) {
+          bestDiff = d;
+          bestBxOff = bxOff;
+        }
+      });
+      if (bestDiff <= 24) {
+        snappedFromY = from.y + fromBusY + 42;
+        snappedFromX = from.x + from.width / 2 + bestBxOff;
+        matchedFromBranch = true;
+      }
+    }
+
+    let snappedToY = to.y;
+    let snappedToX = to.x + to.width / 2 + toOffX;
+    let matchedToMain = false;
+    if (toMains.length > 0) {
+      const mSpacing = (to.width - 24) / Math.max(1, toMains.length);
+      let bestDiff = Infinity;
+      let bestMxOff = toOffX;
+      toMains.forEach((_, idx) => {
+        const mxOff = 12 + mSpacing * idx + mSpacing / 2 - to.width / 2;
+        const d = Math.abs(toOffX - mxOff);
+        if (d < bestDiff) {
+          bestDiff = d;
+          bestMxOff = mxOff;
+        }
+      });
+      if (bestDiff <= 24) {
+        snappedToY = to.y + 4;
+        snappedToX = to.x + to.width / 2 + bestMxOff;
+        matchedToMain = true;
+      }
+    }
+
+    const x1 = isTie ? from.x + from.width : snappedFromX;
+    const y1 = isTie ? from.y + from.height / 2 : snappedFromY;
+    const x2 = isTie ? to.x : snappedToX;
+    const y2 = isTie ? to.y + to.height / 2 : snappedToY;
+
+    return {
+      isTie,
+      fromOffX,
+      toOffX,
+      x1,
+      y1,
+      x2,
+      y2,
+      matchedFromBranch,
+      matchedToMain,
+    };
+  };
+
   // Theme tokens: AIS CAD White vs Dark Studio (force white when printing)
   const effectiveCadWhite = printScope !== null ? true : cadWhite;
   const th = effectiveCadWhite
@@ -1685,85 +1785,15 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
             const to = nodeMap.get(edge.toId);
             if (!from || !to) return null;
 
-            const isTie = edge.cb.normalState === 'NO' && from.type === to.type;
-
-            // Auto-separate parallel edges between the same nodes & align to Main CBs if present
-            const samePairEdges = edges.filter(
-              (e) => e.fromId === edge.fromId && e.toId === edge.toId
-            );
-            const pairIdx = samePairEdges.findIndex((e) => e.id === edge.id);
-            const autoSpread =
-              samePairEdges.length > 1
-                ? (pairIdx - (samePairEdges.length - 1) / 2) * 56
-                : 0;
-
-            const toMains = to.props.mainCbs ?? (to.props.mainCb ? [to.props.mainCb] : []);
-            let autoToOffset = autoSpread;
-            if (toMains.length > 1 && samePairEdges.length > 1) {
-              const mIdx = Math.min(pairIdx, toMains.length - 1);
-              const mSpacing = (to.width - 24) / Math.max(1, toMains.length);
-              const mx = 12 + mSpacing * mIdx + mSpacing / 2;
-              autoToOffset = mx - to.width / 2;
-            }
-
-            const fromBranches = from.props.branches ?? [];
-            let autoFromOffset = autoSpread;
-            if (fromBranches.length > 1 && samePairEdges.length > 1 && from.props.busLayout !== 'loadcenter') {
-              const bIdx = Math.min(pairIdx, fromBranches.length - 1);
-              const bSpacing = (from.width - 28) / Math.max(1, fromBranches.length);
-              const bx = 14 + bSpacing * bIdx + bSpacing / 2;
-              autoFromOffset = bx - from.width / 2;
-            }
-
-            const fromOffX = edge.fromOffsetX ?? autoFromOffset;
-            const toOffX = edge.toOffsetX ?? autoToOffset;
-
-            const fromMains = from.props.mainCbs ?? (from.props.mainCb ? [from.props.mainCb] : []);
-            const fromBusY = fromMains.length > 0 ? 38 : 14;
-            let snappedFromY = from.y + from.height;
-            let snappedFromX = from.x + from.width / 2 + fromOffX;
-            if (fromBranches.length > 0 && from.props.busLayout !== 'loadcenter') {
-              const bSpacing = (from.width - 28) / Math.max(1, fromBranches.length);
-              let bestDiff = Infinity;
-              let bestBxOff = fromOffX;
-              fromBranches.forEach((_, idx) => {
-                const bxOff = 14 + bSpacing * idx + bSpacing / 2 - from.width / 2;
-                const d = Math.abs(fromOffX - bxOff);
-                if (d < bestDiff) {
-                  bestDiff = d;
-                  bestBxOff = bxOff;
-                }
-              });
-              if (bestDiff <= 18) {
-                snappedFromY = from.y + fromBusY + 42;
-                snappedFromX = from.x + from.width / 2 + bestBxOff;
-              }
-            }
-
-            let snappedToY = to.y;
-            let snappedToX = to.x + to.width / 2 + toOffX;
-            if (toMains.length > 0) {
-              const mSpacing = (to.width - 24) / Math.max(1, toMains.length);
-              let bestDiff = Infinity;
-              let bestMxOff = toOffX;
-              toMains.forEach((_, idx) => {
-                const mxOff = 12 + mSpacing * idx + mSpacing / 2 - to.width / 2;
-                const d = Math.abs(toOffX - mxOff);
-                if (d < bestDiff) {
-                  bestDiff = d;
-                  bestMxOff = mxOff;
-                }
-              });
-              if (bestDiff <= 18) {
-                snappedToY = to.y + 4;
-                snappedToX = to.x + to.width / 2 + bestMxOff;
-              }
-            }
-
-            const x1 = isTie ? from.x + from.width : snappedFromX;
-            const y1 = isTie ? from.y + from.height / 2 : snappedFromY;
-            const x2 = isTie ? to.x : snappedToX;
-            const y2 = isTie ? to.y + to.height / 2 : snappedToY;
+            const {
+              isTie,
+              fromOffX,
+              toOffX,
+              x1,
+              y1,
+              x2,
+              y2,
+            } = resolveEdgeEndpoints(edge, from, to);
 
             const baseMidY =
               y2 >= y1 + 30 ? (y1 + y2) / 2 : Math.max(y1, y2) + 28;
@@ -2425,6 +2455,70 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   </g>
                 )}
                 {renderNodeSymbol(node)}
+                {/* Internal Breaker-to-Border Wire Stubs (rendered above opaque node background) */}
+                {edges.map((edge) => {
+                  const from = nodeMap.get(edge.fromId);
+                  const to = nodeMap.get(edge.toId);
+                  if (!from || !to) return null;
+                  const ep = resolveEdgeEndpoints(edge, from, to);
+                  if (ep.isTie) return null;
+                  const isEdgeSel = selectedEdgeId === edge.id;
+                  const eCalc = circuitMap.get(edge.id);
+                  const eFail = eCalc && !eCalc.checks.overallOk;
+                  const eStatusColor =
+                    edge.status === 'existing'
+                      ? '#64748b'
+                      : edge.status === 'new'
+                      ? '#dc2626'
+                      : edge.status === 'modify'
+                      ? '#d97706'
+                      : undefined;
+                  const eStroke = isEdgeSel
+                    ? th.accent
+                    : eFail
+                    ? th.fail
+                    : edge.wireColor ?? eStatusColor ?? th.wire;
+                  const eDash =
+                    edge.wireStyle === 'dashed'
+                      ? '6 4'
+                      : edge.wireStyle === 'dotted'
+                      ? '2 3'
+                      : edge.wireStyle === 'solid'
+                      ? undefined
+                      : edge.status === 'existing' || edge.cb.normalState === 'NO'
+                      ? '6 4'
+                      : undefined;
+                  const eWidth = isEdgeSel ? 2.4 : edge.status === 'new' ? 2 : 1.5;
+
+                  return (
+                    <React.Fragment key={`stub-${edge.id}`}>
+                      {edge.fromId === node.id && ep.matchedFromBranch && ep.y1 < node.y + node.height && (
+                        <line
+                          x1={ep.x1 - node.x}
+                          y1={ep.y1 - node.y}
+                          x2={ep.x1 - node.x}
+                          y2={node.height}
+                          stroke={eStroke}
+                          strokeWidth={eWidth}
+                          strokeDasharray={eDash}
+                          pointerEvents="none"
+                        />
+                      )}
+                      {edge.toId === node.id && ep.matchedToMain && ep.y2 > node.y && (
+                        <line
+                          x1={ep.x2 - node.x}
+                          y1={0}
+                          x2={ep.x2 - node.x}
+                          y2={ep.y2 - node.y}
+                          stroke={eStroke}
+                          strokeWidth={eWidth}
+                          strokeDasharray={eDash}
+                          pointerEvents="none"
+                        />
+                      )}
+                    </React.Fragment>
+                  );
+                })}
                 <text
                   x={node.width / 2}
                   y={
