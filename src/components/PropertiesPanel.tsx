@@ -135,10 +135,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           <div className="flex items-center justify-between">
             <span className="font-semibold text-slate-300">เครื่องป้องกันกระแสเกิน (CB)</span>
             <div className="flex items-center gap-2.5">
-              <label className="flex items-center gap-1 text-[11px] text-amber-300 cursor-pointer" title="แสดงสัญลักษณ์ CB เพิ่มบนเส้นสาย">
+              <label className="flex items-center gap-1 text-[11px] text-amber-300 cursor-pointer" title="เปิด/ปิดสัญลักษณ์ CB บนเส้นสาย">
                 <input
                   type="checkbox"
-                  checked={Boolean(selectedEdge.showInlineCb)}
+                  checked={selectedEdge.showInlineCb !== false}
                   onChange={(e) =>
                     onUpdateEdge(selectedEdge.id, {
                       showInlineCb: e.target.checked,

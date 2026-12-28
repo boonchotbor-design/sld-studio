@@ -755,6 +755,7 @@ export function App() {
       toId,
       fromOffsetX: opts?.fromOffsetX,
       toOffsetX: opts?.toOffsetX,
+      showInlineCb: opts?.branchCb ? false : true,
       waypoints: waypoints && waypoints.length > 0 ? waypoints : undefined,
       cb: opts?.branchCb
         ? {

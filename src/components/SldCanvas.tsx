@@ -2064,8 +2064,8 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   </g>
                 )}
 
-                {/* Inline Circuit Breaker Arc Symbol (only shown when explicitly enabled) */}
-                {edge.showInlineCb && (
+                {/* Inline Circuit Breaker Arc Symbol (shown by default, toggleable per edge) */}
+                {edge.showInlineCb !== false && (
                 <g
                   transform={`translate(${cbX}, ${cbY})`}
                   className={!isTie ? 'cursor-ns-resize' : 'cursor-pointer'}
@@ -2125,10 +2125,10 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                     const ty2 = isTie ? -6 : 6.5;
                     return (
                       <g textAnchor={isTie ? 'middle' : 'start'}>
-                        <text x={tx} y={ty1} fill={th.textMain} fontSize={7.2} fontWeight="700">
+                        <text x={tx} y={ty1} fill={th.textMain} fontSize={7.2 * (edge.fontScale ?? 1)} fontWeight="700">
                           {edge.cb.poles}P,{cbInA} AT{rcdTag}{noTag}
                         </text>
-                        <text x={tx} y={ty2} fill={th.textSub} fontSize={6.8} fontWeight="600">
+                        <text x={tx} y={ty2} fill={th.textSub} fontSize={6.8 * (edge.fontScale ?? 1)} fontWeight="600">
                           IC&gt; {cbIcu} KA
                         </text>
                       </g>
@@ -2142,7 +2142,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   const lblOffX = edge.labelOffsetX ?? 0;
                   const lblOffY = edge.labelOffsetY ?? 0;
                   const anchorX = cbX;
-                  const anchorY = edge.showInlineCb
+                  const anchorY = edge.showInlineCb !== false
                     ? (isTie ? cbY + 14 : cbY + 26)
                     : cbY;
                   const lblX = anchorX + 18 + lblOffX;
