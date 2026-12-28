@@ -210,6 +210,7 @@ export interface SldEdge {
   label?: string;
   midOffsetY?: number;
   fromOffsetX?: number;
+  fromBranchId?: string;
   toOffsetX?: number;
   cbPosRatio?: number;
   showInlineCb?: boolean;

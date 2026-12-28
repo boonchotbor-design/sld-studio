@@ -733,6 +733,7 @@ export function App() {
     waypoints?: { x: number; y: number }[],
     opts?: {
       fromOffsetX?: number;
+      fromBranchId?: string;
       toOffsetX?: number;
       branchCb?: {
         type: 'MCB' | 'MCCB' | 'ACB' | 'RCBO' | 'LBS' | 'FUSE';
@@ -754,6 +755,7 @@ export function App() {
       fromId,
       toId,
       fromOffsetX: opts?.fromOffsetX,
+      fromBranchId: opts?.fromBranchId,
       toOffsetX: opts?.toOffsetX,
       showInlineCb: opts?.branchCb ? false : true,
       waypoints: waypoints && waypoints.length > 0 ? waypoints : undefined,

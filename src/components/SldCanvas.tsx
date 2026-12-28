@@ -75,6 +75,7 @@ interface SldCanvasProps {
     waypoints?: { x: number; y: number }[],
     opts?: {
       fromOffsetX?: number;
+      fromBranchId?: string;
       toOffsetX?: number;
       branchCb?: {
         type: 'MCB' | 'MCCB' | 'ACB' | 'RCBO' | 'LBS' | 'FUSE';
@@ -178,6 +179,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   const [polyDraft, setPolyDraft] = useState<{
     sourceNodeId: string | null;
     fromOffsetX?: number;
+    fromBranchId?: string;
     branchCb?: {
       type: 'MCB' | 'MCCB' | 'ACB' | 'RCBO' | 'LBS' | 'FUSE';
       ratingA: number;
@@ -208,6 +210,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   const [connectSourcePort, setConnectSourcePort] = useState<{
     nodeId: string;
     fromOffsetX?: number;
+    fromBranchId?: string;
     branchCb?: {
       type: 'MCB' | 'MCCB' | 'ACB' | 'RCBO' | 'LBS' | 'FUSE';
       ratingA: number;
@@ -220,6 +223,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
     fromX: number;
     fromY: number;
     fromOffsetX?: number;
+    fromBranchId?: string;
     branchCb?: {
       type: 'MCB' | 'MCCB' | 'ACB' | 'RCBO' | 'LBS' | 'FUSE';
       ratingA: number;
@@ -276,22 +280,51 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
     let snappedFromY = from.y + from.height;
     let snappedFromX = from.x + from.width / 2 + fromOffX;
     let matchedFromBranch = false;
-    if (fromBranches.length > 0 && from.props.busLayout !== 'loadcenter') {
-      const bSpacing = (from.width - 28) / Math.max(1, fromBranches.length);
-      let bestDiff = Infinity;
-      let bestBxOff = fromOffX;
-      fromBranches.forEach((_, idx) => {
-        const bxOff = 14 + bSpacing * idx + bSpacing / 2 - from.width / 2;
-        const d = Math.abs(fromOffX - bxOff);
-        if (d < bestDiff) {
-          bestDiff = d;
-          bestBxOff = bxOff;
-        }
-      });
-      if (bestDiff <= 24) {
-        snappedFromY = from.y + fromBusY + 42;
-        snappedFromX = from.x + from.width / 2 + bestBxOff;
+    let lcStubStartX: number | undefined;
+    let lcStubStartY: number | undefined;
+
+    if (fromBranches.length > 0 && from.props.busLayout === 'loadcenter' && edge.fromBranchId) {
+      const bIdx = fromBranches.findIndex((b) => b.id === edge.fromBranchId);
+      if (bIdx >= 0) {
+        const isLeft = bIdx % 2 === 0;
+        const row = Math.floor(bIdx / 2);
+        const busTopY = fromMains.length > 0 ? 42 : 16;
+        const ry = busTopY + 18 + row * 28;
+        const dir = isLeft ? -1 : 1;
+        const armLen = Math.min(48, from.width / 2 - 62);
+        const endOffset = dir * Math.max(46, armLen);
+        lcStubStartX = from.x + from.width / 2 + endOffset;
+        lcStubStartY = from.y + ry;
+        snappedFromX = isLeft ? from.x : from.x + from.width;
+        snappedFromY = from.y + ry;
         matchedFromBranch = true;
+      }
+    } else if (fromBranches.length > 0 && from.props.busLayout !== 'loadcenter') {
+      const bSpacing = (from.width - 28) / Math.max(1, fromBranches.length);
+      const explicitIdx = edge.fromBranchId
+        ? fromBranches.findIndex((b) => b.id === edge.fromBranchId)
+        : -1;
+      if (explicitIdx >= 0) {
+        const bxOff = 14 + bSpacing * explicitIdx + bSpacing / 2 - from.width / 2;
+        snappedFromY = from.y + fromBusY + 42;
+        snappedFromX = from.x + from.width / 2 + bxOff;
+        matchedFromBranch = true;
+      } else {
+        let bestDiff = Infinity;
+        let bestBxOff = fromOffX;
+        fromBranches.forEach((_, idx) => {
+          const bxOff = 14 + bSpacing * idx + bSpacing / 2 - from.width / 2;
+          const d = Math.abs(fromOffX - bxOff);
+          if (d < bestDiff) {
+            bestDiff = d;
+            bestBxOff = bxOff;
+          }
+        });
+        if (bestDiff <= 24) {
+          snappedFromY = from.y + fromBusY + 42;
+          snappedFromX = from.x + from.width / 2 + bestBxOff;
+          matchedFromBranch = true;
+        }
       }
     }
 
@@ -332,6 +365,8 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
       y2,
       matchedFromBranch,
       matchedToMain,
+      lcStubStartX,
+      lcStubStartY,
     };
   };
 
@@ -735,6 +770,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
       if (matchedNode) {
         onConnectNodes(wireDrag.fromId, matchedNode.id, undefined, {
           fromOffsetX: wireDrag.fromOffsetX,
+          fromBranchId: wireDrag.fromBranchId,
           toOffsetX: matchedToOffsetX,
           branchCb: wireDrag.branchCb,
         });
@@ -2587,6 +2623,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                     } else if (polyDraft.sourceNodeId && polyDraft.sourceNodeId !== node.id) {
                       onConnectNodes(polyDraft.sourceNodeId, node.id, polyDraft.points, {
                         fromOffsetX: polyDraft.fromOffsetX,
+                        fromBranchId: polyDraft.fromBranchId,
                         branchCb: polyDraft.branchCb,
                       });
                       setPolyDraft(null);
@@ -2620,6 +2657,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                     } else if (connectSourceId !== node.id) {
                       onConnectNodes(connectSourceId, node.id, undefined, {
                         fromOffsetX: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.fromOffsetX : undefined,
+                        fromBranchId: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.fromBranchId : undefined,
                         branchCb: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.branchCb : undefined,
                       });
                       setConnectSourcePort(null);
@@ -2731,7 +2769,19 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
 
                   return (
                     <React.Fragment key={`stub-${edge.id}`}>
-                      {edge.fromId === node.id && ep.matchedFromBranch && ep.y1 < node.y + node.height && (
+                      {edge.fromId === node.id && ep.matchedFromBranch && ep.lcStubStartX !== undefined && ep.lcStubStartY !== undefined && (
+                        <line
+                          x1={ep.lcStubStartX - node.x}
+                          y1={ep.lcStubStartY - node.y}
+                          x2={ep.x1 - node.x}
+                          y2={ep.y1 - node.y}
+                          stroke={eStroke}
+                          strokeWidth={eWidth}
+                          strokeDasharray={eDash}
+                          pointerEvents="none"
+                        />
+                      )}
+                      {edge.fromId === node.id && ep.matchedFromBranch && ep.lcStubStartX === undefined && ep.y1 < node.y + node.height && (
                         <line
                           x1={ep.x1 - node.x}
                           y1={ep.y1 - node.y}
@@ -2815,15 +2865,29 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
 
                   return (
                     <g>
-                      {nBranches.length > 0 && node.props.busLayout !== 'loadcenter' ? (
+                      {nBranches.length > 0 ? (
                         nBranches.map((br, idx) => {
-                          const spacing = (node.width - 28) / Math.max(1, nBranches.length);
-                          const bx = 14 + spacing * idx + spacing / 2;
-                          const by = nBusY + 42;
+                          const isLc = node.props.busLayout === 'loadcenter';
+                          let bx = 0;
+                          let by = 0;
+                          if (isLc) {
+                            const isLeft = idx % 2 === 0;
+                            const row = Math.floor(idx / 2);
+                            const busTopY = nMains.length > 0 ? 42 : 16;
+                            const dir = isLeft ? -1 : 1;
+                            const armLen = Math.min(48, node.width / 2 - 62);
+                            const endOffset = dir * Math.max(46, armLen);
+                            bx = node.width / 2 + endOffset;
+                            by = busTopY + 18 + row * 28;
+                          } else {
+                            const spacing = (node.width - 28) / Math.max(1, nBranches.length);
+                            bx = 14 + spacing * idx + spacing / 2;
+                            by = nBusY + 42;
+                          }
                           const offX = Number((bx - node.width / 2).toFixed(1));
                           const isActiveSrc =
                             connectSourcePort?.nodeId === node.id &&
-                            connectSourcePort?.fromOffsetX === offX;
+                            (connectSourcePort?.fromBranchId === br.id || connectSourcePort?.fromOffsetX === offX);
                           return (
                             <circle
                               key={`bport-${br.id}`}
@@ -2839,10 +2903,13 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                                 e.stopPropagation();
                                 if (isPolylineMode) {
                                   if (!polyDraft) {
-                                    const anchor = { x: node.x + bx, y: node.y + by };
+                                    const anchor = isLc
+                                      ? { x: idx % 2 === 0 ? node.x : node.x + node.width, y: node.y + by }
+                                      : { x: node.x + bx, y: node.y + by };
                                     setPolyDraft({
                                       sourceNodeId: node.id,
                                       fromOffsetX: offX,
+                                      fromBranchId: br.id,
                                       branchCb: {
                                         type: br.type,
                                         ratingA: br.ratingA,
@@ -2856,6 +2923,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                                   } else if (polyDraft.sourceNodeId && polyDraft.sourceNodeId !== node.id) {
                                     onConnectNodes(polyDraft.sourceNodeId, node.id, polyDraft.points, {
                                       fromOffsetX: polyDraft.fromOffsetX,
+                                      fromBranchId: polyDraft.fromBranchId,
                                       branchCb: polyDraft.branchCb,
                                     });
                                     setPolyDraft(null);
@@ -2867,6 +2935,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                                     setConnectSourcePort({
                                       nodeId: node.id,
                                       fromOffsetX: offX,
+                                      fromBranchId: br.id,
                                       branchCb: {
                                         type: br.type,
                                         ratingA: br.ratingA,
@@ -2884,6 +2953,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                                   fromX: node.x + bx,
                                   fromY: node.y + by,
                                   fromOffsetX: offX,
+                                  fromBranchId: br.id,
                                   branchCb: {
                                     type: br.type,
                                     ratingA: br.ratingA,
@@ -2945,6 +3015,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                                 e.stopPropagation();
                                 onConnectNodes(polyDraft.sourceNodeId, node.id, polyDraft.points, {
                                   fromOffsetX: polyDraft.fromOffsetX,
+                                  fromBranchId: polyDraft.fromBranchId,
                                   toOffsetX: offX,
                                   branchCb: polyDraft.branchCb,
                                 });
@@ -2956,6 +3027,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                                 e.stopPropagation();
                                 onConnectNodes(connectSourceId, node.id, undefined, {
                                   fromOffsetX: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.fromOffsetX : undefined,
+                                  fromBranchId: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.fromBranchId : undefined,
                                   toOffsetX: offX,
                                   branchCb: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.branchCb : undefined,
                                 });
