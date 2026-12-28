@@ -46,6 +46,13 @@ export interface FreePolyline {
   color?: string;
   style?: LineStyle;
   width?: number;
+  showCableLabel?: boolean;
+  cableText?: string;
+  showCb?: boolean;
+  cbText?: string;
+  labelOffsetX?: number;
+  labelOffsetY?: number;
+  fontScale?: number;
 }
 
 export interface ProjectMeta {

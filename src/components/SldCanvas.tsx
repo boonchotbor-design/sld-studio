@@ -19,6 +19,7 @@ import {
 import type {
   CircuitCalcResult,
   DesignAnalysisResult,
+  FreePolyline,
   ProjectMeta,
   SldEdge,
   SldNode,
@@ -195,6 +196,8 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   } | null>(null);
   const [editingEdgeLabelId, setEditingEdgeLabelId] = useState<string | null>(null);
   const [editingEdgeText, setEditingEdgeText] = useState('');
+  const [editingPolyLabelId, setEditingPolyLabelId] = useState<string | null>(null);
+  const [editingPolyText, setEditingPolyText] = useState('');
   const [selectedTextItem, setSelectedTextItem] = useState<{
     kind: 'node_label' | 'node_sublabel' | 'main_cb' | 'branch_cb' | 'edge_cb' | 'edge_cable';
     nodeId?: string;
@@ -429,12 +432,16 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
       ? [polyDraft.anchor, ...polyDraft.points]
       : polyDraft.points;
     if (allPts.length >= 2 && onUpdateMeta) {
-      const nextPoly = {
+      const nextPoly: FreePolyline = {
         id: `poly-${Date.now().toString(36)}`,
         points: allPts,
-        color: '#0f172a',
-        style: 'solid' as const,
-        width: 1.6,
+        color: '#dc2626',
+        style: 'dashed',
+        width: 1.8,
+        showCableLabel: true,
+        cableText: '(4x10-IEC01\n1x10-IEC01/N,1x4/G)\nIN 1" IMC\n25m',
+        showCb: false,
+        cbText: '3P,32 AT\nIC> 10 KA',
       };
       onUpdateMeta({ polylines: [...(meta.polylines ?? []), nextPoly] });
       setSelectedPolylineId(nextPoly.id);
@@ -1645,6 +1652,72 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
           >
             ทึบ/ประ
           </button>
+          {(() => {
+            const selPl = (meta.polylines ?? []).find((p) => p.id === selectedPolylineId);
+            if (!selPl) return null;
+            return (
+              <>
+                <button
+                  onClick={() =>
+                    onUpdateMeta({
+                      polylines: (meta.polylines ?? []).map((p) =>
+                        p.id === selectedPolylineId ? { ...p, showCb: !p.showCb } : p
+                      ),
+                    })
+                  }
+                  className={`px-2 py-0.5 rounded text-[11px] ${
+                    selPl.showCb ? 'bg-amber-600 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                  }`}
+                >
+                  {selPl.showCb ? 'ซ่อน CB' : '+ CB'}
+                </button>
+                <button
+                  onClick={() =>
+                    onUpdateMeta({
+                      polylines: (meta.polylines ?? []).map((p) =>
+                        p.id === selectedPolylineId
+                          ? { ...p, showCableLabel: p.showCableLabel === false }
+                          : p
+                      ),
+                    })
+                  }
+                  className={`px-2 py-0.5 rounded text-[11px] ${
+                    selPl.showCableLabel !== false ? 'bg-sky-600 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                  }`}
+                >
+                  ป้ายสายไฟ
+                </button>
+                <button
+                  onClick={() =>
+                    onUpdateMeta({
+                      polylines: (meta.polylines ?? []).map((p) =>
+                        p.id === selectedPolylineId
+                          ? { ...p, fontScale: Math.max(0.5, Number(((p.fontScale ?? 1) - 0.1).toFixed(2))) }
+                          : p
+                      ),
+                    })
+                  }
+                  className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-bold"
+                >
+                  A-
+                </button>
+                <button
+                  onClick={() =>
+                    onUpdateMeta({
+                      polylines: (meta.polylines ?? []).map((p) =>
+                        p.id === selectedPolylineId
+                          ? { ...p, fontScale: Math.min(2.2, Number(((p.fontScale ?? 1) + 0.1).toFixed(2))) }
+                          : p
+                      ),
+                    })
+                  }
+                  className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-bold"
+                >
+                  A+
+                </button>
+              </>
+            );
+          })()}
           <button
             onClick={() => {
               onUpdateMeta({
@@ -2523,12 +2596,16 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                         y: Math.round(node.y / 10) * 10,
                       };
                       if (onUpdateMeta) {
-                        const nextPoly = {
+                        const nextPoly: FreePolyline = {
                           id: `poly-${Date.now().toString(36)}`,
                           points: [...polyDraft.points, endPt],
-                          color: '#0f172a',
-                          style: 'solid' as const,
-                          width: 1.6,
+                          color: '#dc2626',
+                          style: 'dashed',
+                          width: 1.8,
+                          showCableLabel: true,
+                          cableText: '(4x10-IEC01\n1x10-IEC01/N,1x4/G)\nIN 1" IMC\n25m',
+                          showCb: false,
+                          cbText: '3P,32 AT\nIC> 10 KA',
                         };
                         onUpdateMeta({ polylines: [...(meta.polylines ?? []), nextPoly] });
                       }
@@ -3007,6 +3084,142 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   strokeDasharray={dash}
                   pointerEvents="none"
                 />
+                {/* Feeder-style CB & Cable/Raceway Callout on Polyline */}
+                {pl.points.length >= 2 && (() => {
+                  // Find midpoint of the longest vertical (or first) segment for anchor
+                  let bestIdx = 0;
+                  let bestScore = -1;
+                  for (let i = 0; i < pl.points.length - 1; i++) {
+                    const a = pl.points[i];
+                    const b = pl.points[i + 1];
+                    const len = Math.hypot(b.x - a.x, b.y - a.y);
+                    const isVert = Math.abs(b.x - a.x) <= Math.abs(b.y - a.y);
+                    const score = len + (isVert ? 1000 : 0);
+                    if (score > bestScore) {
+                      bestScore = score;
+                      bestIdx = i;
+                    }
+                  }
+                  const pA = pl.points[bestIdx];
+                  const pB = pl.points[bestIdx + 1];
+                  const midX = (pA.x + pB.x) / 2;
+                  const midY = (pA.y + pB.y) / 2;
+                  const plColor = isSelPoly ? th.accent : pl.color ?? th.wire;
+                  const pFs = pl.fontScale ?? 1;
+                  const anchorY = pl.showCb ? midY + 26 : midY;
+                  const lblX = midX + 18 + (pl.labelOffsetX ?? 0);
+                  const lblY = anchorY + (pl.labelOffsetY ?? 0);
+                  const cableStr = pl.cableText ?? '(4x10-IEC01\n1x10-IEC01/N,1x4/G)\nIN 1" IMC\n25m';
+                  const lines = cableStr.split('\n');
+                  const lineH = 9.5 * pFs;
+                  const blockH = Math.max(18 * pFs, lines.length * lineH);
+                  const maxLen = Math.max(...lines.map((l) => l.length), 10);
+                  const estW = maxLen * 4.7 * pFs + 12;
+                  const isEditingThis = editingPolyLabelId === pl.id;
+
+                  return (
+                    <g>
+                      {pl.showCb && (
+                        <g transform={`translate(${midX}, ${midY})`}>
+                          <rect x={-4} y={-9} width={8} height={18} fill={th.bg} />
+                          <path d="M 1.2 -6.8 A 7.5 7.5 0 0 1 1.2 6.8" fill="none" stroke={plColor} strokeWidth={1.5} />
+                          <circle cx={0} cy={-8} r={2.3} fill={th.boxBg} stroke={plColor} strokeWidth={1.3} />
+                          <circle cx={0} cy={8} r={2.3} fill={th.boxBg} stroke={plColor} strokeWidth={1.3} />
+                          {(pl.cbText ?? '3P,32 AT\nIC> 10 KA').split('\n').map((ct, ci) => (
+                            <text
+                              key={ci}
+                              x={11}
+                              y={ci === 0 ? -1.5 : 6.5}
+                              fill={ci === 0 ? th.textMain : th.textSub}
+                              fontSize={(ci === 0 ? 7.2 : 6.8) * pFs}
+                              fontWeight={ci === 0 ? '700' : '600'}
+                            >
+                              {ct}
+                            </text>
+                          ))}
+                        </g>
+                      )}
+                      {pl.showCableLabel !== false && (
+                        <>
+                          <ellipse cx={midX} cy={anchorY} rx={5.5} ry={2.3} fill="none" stroke={plColor} strokeWidth={1.1} pointerEvents="none" />
+                          <line x1={midX + 5.5} y1={anchorY} x2={lblX - 4} y2={lblY} stroke={plColor} strokeWidth={1} pointerEvents="none" />
+                          <g
+                            transform={`translate(${lblX}, ${lblY})`}
+                            className="cursor-pointer"
+                            onDoubleClick={(e) => {
+                              e.stopPropagation();
+                              setEditingPolyLabelId(pl.id);
+                              setEditingPolyText(cableStr);
+                            }}
+                          >
+                            <rect
+                              x={-4}
+                              y={-blockH / 2 - 2}
+                              width={estW + 4}
+                              height={blockH + 4}
+                              rx={3}
+                              fill={th.boxBg}
+                              fillOpacity={0.92}
+                              stroke={isSelPoly ? th.accent : 'transparent'}
+                              strokeWidth={isSelPoly ? 1 : 0}
+                              strokeDasharray={isSelPoly ? '3 2' : undefined}
+                            />
+                            <line x1={-4} y1={-blockH / 2 + 1} x2={-4} y2={blockH / 2 - 1} stroke={plColor} strokeWidth={1.2} />
+                            {isEditingThis ? (
+                              <foreignObject
+                                x={0}
+                                y={-blockH / 2 - 4}
+                                width={Math.max(170, estW + 24)}
+                                height={Math.max(76, blockH + 26)}
+                                onMouseDown={(e) => e.stopPropagation()}
+                              >
+                                <textarea
+                                  autoFocus
+                                  value={editingPolyText}
+                                  onChange={(e) => setEditingPolyText(e.target.value)}
+                                  onBlur={() => {
+                                    onUpdateMeta?.({
+                                      polylines: (meta.polylines ?? []).map((p) =>
+                                        p.id === pl.id ? { ...p, cableText: editingPolyText } : p
+                                      ),
+                                    });
+                                    setEditingPolyLabelId(null);
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Escape') {
+                                      setEditingPolyLabelId(null);
+                                    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                                      onUpdateMeta?.({
+                                        polylines: (meta.polylines ?? []).map((p) =>
+                                          p.id === pl.id ? { ...p, cableText: editingPolyText } : p
+                                        ),
+                                      });
+                                      setEditingPolyLabelId(null);
+                                    }
+                                  }}
+                                  className="w-full h-full p-1 text-[9px] font-mono leading-tight bg-white text-slate-900 border border-sky-500 rounded shadow outline-none resize"
+                                />
+                              </foreignObject>
+                            ) : (
+                              lines.map((lt, li) => (
+                                <text
+                                  key={li}
+                                  x={1}
+                                  y={-blockH / 2 + 7.5 * pFs + li * lineH}
+                                  fill={th.textMain}
+                                  fontSize={7.6 * pFs}
+                                  fontWeight="600"
+                                >
+                                  {lt}
+                                </text>
+                              ))
+                            )}
+                          </g>
+                        </>
+                      )}
+                    </g>
+                  );
+                })()}
                 {isSelPoly &&
                   pl.points.map((pt, idx) => (
                     <rect
