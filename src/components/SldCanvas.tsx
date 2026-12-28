@@ -176,6 +176,15 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
     origY: number;
   } | null>(null);
   const [polyOrtho, setPolyOrtho] = useState(true);
+  const [polyFreehand, setPolyFreehand] = useState(false);
+  const [freehandPoints, setFreehandPoints] = useState<{ x: number; y: number }[] | null>(null);
+  const [draggingPolyLabel, setDraggingPolyLabel] = useState<{
+    id: string;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
   const [polyDraft, setPolyDraft] = useState<{
     sourceNodeId: string | null;
     fromOffsetX?: number;
@@ -443,6 +452,7 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   useEffect(() => {
     if (!isPolylineMode) {
       setPolyDraft(null);
+      setFreehandPoints(null);
     }
   }, [isPolylineMode]);
 
@@ -527,6 +537,11 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   const handleMouseDownCanvas = (e: React.MouseEvent<SVGSVGElement>) => {
     if (isPolylineMode && e.button === 0) {
       const pt = toCanvasCoords(e.clientX, e.clientY);
+      if (polyFreehand) {
+        setFreehandPoints([{ x: Math.round(pt.x), y: Math.round(pt.y) }]);
+        setSelectedPolylineId(null);
+        return;
+      }
       if (!polyDraft) {
         const snapped = snapPolyPoint(pt, null, e.shiftKey);
         setPolyDraft({
@@ -577,6 +592,31 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   };
 
   const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (draggingPolyLabel && onUpdateMeta) {
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      const dx = pt.x - draggingPolyLabel.startX;
+      const dy = pt.y - draggingPolyLabel.startY;
+      onUpdateMeta({
+        polylines: (meta.polylines ?? []).map((pl) =>
+          pl.id === draggingPolyLabel.id
+            ? {
+                ...pl,
+                labelOffsetX: Math.round((draggingPolyLabel.origX + dx) / 5) * 5,
+                labelOffsetY: Math.round((draggingPolyLabel.origY + dy) / 5) * 5,
+              }
+            : pl
+        ),
+      });
+      return;
+    }
+    if (isPolylineMode && polyFreehand && freehandPoints) {
+      const pt = toCanvasCoords(e.clientX, e.clientY);
+      const last = freehandPoints[freehandPoints.length - 1];
+      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 8) {
+        setFreehandPoints([...freehandPoints, { x: Math.round(pt.x), y: Math.round(pt.y) }]);
+      }
+      return;
+    }
     if (isPolylineMode && polyDraft) {
       const pt = toCanvasCoords(e.clientX, e.clientY);
       const lastPt =
@@ -736,6 +776,29 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   };
 
   const handleMouseUp = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (draggingPolyLabel) {
+      setDraggingPolyLabel(null);
+      return;
+    }
+    if (freehandPoints) {
+      if (freehandPoints.length >= 2 && onUpdateMeta) {
+        const nextPoly: FreePolyline = {
+          id: `poly-${Date.now().toString(36)}`,
+          points: freehandPoints,
+          color: '#dc2626',
+          style: 'dashed',
+          width: 1.8,
+          showCableLabel: true,
+          cableText: '(4x10-IEC01\n1x10-IEC01/N,1x4/G)\nIN 1" IMC\n25m',
+          showCb: false,
+          cbText: '3P,32 AT\nIC> 10 KA',
+        };
+        onUpdateMeta({ polylines: [...(meta.polylines ?? []), nextPoly] });
+        setSelectedPolylineId(nextPoly.id);
+      }
+      setFreehandPoints(null);
+      return;
+    }
     if (wireDrag) {
       const pt = toCanvasCoords(e.clientX, e.clientY);
       let matchedNode: SldNode | undefined;
@@ -1617,20 +1680,49 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
       {isPolylineMode && (
         <div className="no-print print:hidden absolute top-3 left-3 z-20 flex flex-wrap items-center gap-2 bg-sky-700/95 border border-sky-400/60 text-white text-xs px-3 py-1.5 rounded-lg shadow-lg">
           <span>
-            {polyDraft
+            {polyFreehand
+              ? 'โหมดลากสายฟรีสไตล์: กดคลิกซ้ายค้างแล้วลากวาดเส้นสายไฟได้เลย'
+              : polyDraft
               ? polyDraft.sourceNodeId
                 ? `Polyline (${polyDraft.points.length} จุด): คลิกจุดหักมุมต่อเนื่อง → คลิกอุปกรณ์ปลายทางเพื่อเชื่อม (Enter/ดับเบิลคลิก = เส้นอิสระ)`
                 : `Polyline (${polyDraft.points.length} จุด): คลิกจุดต่อไปต่อเนื่อง · Enter / ดับเบิลคลิก เพื่อจบ`
               : 'โหมด Polyline (AutoCAD): คลิกอุปกรณ์ต้นทาง หรือคลิกพื้นที่ว่างเพื่อเริ่มวาดเส้น'}
           </span>
           <button
-            onClick={() => setPolyOrtho((v) => !v)}
+            onClick={() => {
+              setPolyFreehand(false);
+              setPolyOrtho(true);
+            }}
             className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
-              polyOrtho ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'
+              !polyFreehand && polyOrtho ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'
             }`}
             title="ล็อกมุมฉาก 90° (กด Shift ค้างเพื่อลากอิสระชั่วคราว)"
           >
-            {polyOrtho ? 'Ortho 90°: ON' : 'Ortho: OFF'}
+            Ortho 90°
+          </button>
+          <button
+            onClick={() => {
+              setPolyFreehand(false);
+              setPolyOrtho(false);
+            }}
+            className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+              !polyFreehand && !polyOrtho ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'
+            }`}
+            title="วาดเส้นตรงมุมอิสระ"
+          >
+            มุมอิสระ
+          </button>
+          <button
+            onClick={() => {
+              setPolyDraft(null);
+              setPolyFreehand(true);
+            }}
+            className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+              polyFreehand ? 'bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-200'
+            }`}
+            title="กดค้างแล้วลากวาดเส้นสายไฟแบบฟรีสไตล์"
+          >
+            ลากฟรีสไตล์
           </button>
           {polyDraft && (
             <>
@@ -3217,7 +3309,19 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                           <line x1={midX + 5.5} y1={anchorY} x2={lblX - 4} y2={lblY} stroke={plColor} strokeWidth={1} pointerEvents="none" />
                           <g
                             transform={`translate(${lblX}, ${lblY})`}
-                            className="cursor-pointer"
+                            className="cursor-move"
+                            onMouseDown={(e) => {
+                              if (isEditingThis) return;
+                              e.stopPropagation();
+                              const pt = toCanvasCoords(e.clientX, e.clientY);
+                              setDraggingPolyLabel({
+                                id: pl.id,
+                                startX: pt.x,
+                                startY: pt.y,
+                                origX: pl.labelOffsetX ?? 0,
+                                origY: pl.labelOffsetY ?? 0,
+                              });
+                            }}
                             onDoubleClick={(e) => {
                               e.stopPropagation();
                               setEditingPolyLabelId(pl.id);
@@ -3327,6 +3431,18 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
               </g>
             );
           })()}
+
+          {/* Live Freestyle Cable Preview */}
+          {freehandPoints && freehandPoints.length > 1 && (
+            <path
+              d={freehandPoints.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ')}
+              fill="none"
+              stroke="#dc2626"
+              strokeWidth={2}
+              strokeDasharray="6 4"
+              pointerEvents="none"
+            />
+          )}
 
           {polyDraft && (() => {
             const basePts = polyDraft.sourceNodeId
