@@ -152,6 +152,7 @@ export interface PanelBreakerItem {
 
 export type WorkStatus = 'existing' | 'new' | 'modify';
 export type LineStyle = 'solid' | 'dashed' | 'dotted';
+export type BoxSide = 'top' | 'bottom' | 'left' | 'right';
 
 export interface SldNode {
   id: string;
@@ -210,8 +211,12 @@ export interface SldEdge {
   label?: string;
   midOffsetY?: number;
   fromOffsetX?: number;
+  fromOffsetY?: number;
+  fromSide?: BoxSide;
   fromBranchId?: string;
   toOffsetX?: number;
+  toOffsetY?: number;
+  toSide?: BoxSide;
   cbPosRatio?: number;
   showInlineCb?: boolean;
   labelOffsetX?: number;

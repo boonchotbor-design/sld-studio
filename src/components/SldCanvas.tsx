@@ -17,6 +17,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type {
+  BoxSide,
   CircuitCalcResult,
   DesignAnalysisResult,
   FreePolyline,
@@ -75,8 +76,12 @@ interface SldCanvasProps {
     waypoints?: { x: number; y: number }[],
     opts?: {
       fromOffsetX?: number;
+      fromOffsetY?: number;
+      fromSide?: BoxSide;
       fromBranchId?: string;
       toOffsetX?: number;
+      toOffsetY?: number;
+      toSide?: BoxSide;
       branchCb?: {
         type: 'MCB' | 'MCCB' | 'ACB' | 'RCBO' | 'LBS' | 'FUSE';
         ratingA: number;
@@ -188,6 +193,8 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   const [polyDraft, setPolyDraft] = useState<{
     sourceNodeId: string | null;
     fromOffsetX?: number;
+    fromOffsetY?: number;
+    fromSide?: BoxSide;
     fromBranchId?: string;
     branchCb?: {
       type: 'MCB' | 'MCCB' | 'ACB' | 'RCBO' | 'LBS' | 'FUSE';
@@ -219,6 +226,8 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   const [connectSourcePort, setConnectSourcePort] = useState<{
     nodeId: string;
     fromOffsetX?: number;
+    fromOffsetY?: number;
+    fromSide?: BoxSide;
     fromBranchId?: string;
     branchCb?: {
       type: 'MCB' | 'MCCB' | 'ACB' | 'RCBO' | 'LBS' | 'FUSE';
@@ -232,6 +241,8 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
     fromX: number;
     fromY: number;
     fromOffsetX?: number;
+    fromOffsetY?: number;
+    fromSide?: BoxSide;
     fromBranchId?: string;
     branchCb?: {
       type: 'MCB' | 'MCCB' | 'ACB' | 'RCBO' | 'LBS' | 'FUSE';
@@ -292,7 +303,16 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
     let lcStubStartX: number | undefined;
     let lcStubStartY: number | undefined;
 
-    if (fromBranches.length > 0 && from.props.busLayout === 'loadcenter' && edge.fromBranchId) {
+    if (edge.fromSide === 'top') {
+      snappedFromX = from.x + from.width / 2 + (edge.fromOffsetX ?? 0);
+      snappedFromY = from.y;
+    } else if (edge.fromSide === 'left' && !(from.props.busLayout === 'loadcenter' && edge.fromBranchId)) {
+      snappedFromX = from.x;
+      snappedFromY = from.y + from.height / 2 + (edge.fromOffsetY ?? 0);
+    } else if (edge.fromSide === 'right' && !(from.props.busLayout === 'loadcenter' && edge.fromBranchId)) {
+      snappedFromX = from.x + from.width;
+      snappedFromY = from.y + from.height / 2 + (edge.fromOffsetY ?? 0);
+    } else if (fromBranches.length > 0 && from.props.busLayout === 'loadcenter' && edge.fromBranchId) {
       const bIdx = fromBranches.findIndex((b) => b.id === edge.fromBranchId);
       if (bIdx >= 0) {
         const isLeft = bIdx % 2 === 0;
@@ -340,7 +360,16 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
     let snappedToY = to.y;
     let snappedToX = to.x + to.width / 2 + toOffX;
     let matchedToMain = false;
-    if (toMains.length > 0) {
+    if (edge.toSide === 'bottom') {
+      snappedToX = to.x + to.width / 2 + (edge.toOffsetX ?? 0);
+      snappedToY = to.y + to.height;
+    } else if (edge.toSide === 'left') {
+      snappedToX = to.x;
+      snappedToY = to.y + to.height / 2 + (edge.toOffsetY ?? 0);
+    } else if (edge.toSide === 'right') {
+      snappedToX = to.x + to.width;
+      snappedToY = to.y + to.height / 2 + (edge.toOffsetY ?? 0);
+    } else if (toMains.length > 0) {
       const mSpacing = (to.width - 24) / Math.max(1, toMains.length);
       let bestDiff = Infinity;
       let bestMxOff = toOffX;
@@ -802,7 +831,9 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
     if (wireDrag) {
       const pt = toCanvasCoords(e.clientX, e.clientY);
       let matchedNode: SldNode | undefined;
+      let matchedToSide: BoxSide | undefined;
       let matchedToOffsetX: number | undefined;
+      let matchedToOffsetY: number | undefined;
       for (const n of nodes) {
         if (n.id === wireDrag.fromId) continue;
         const mains = n.props.mainCbs ?? (n.props.mainCb ? [n.props.mainCb] : []);
@@ -813,9 +844,26 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
             const my = n.y + 4;
             if (Math.hypot(pt.x - mx, pt.y - my) <= 18) {
               matchedNode = n;
+              matchedToSide = 'top';
               matchedToOffsetX = Number((mx - (n.x + n.width / 2)).toFixed(1));
               break;
             }
+          }
+        }
+        if (matchedNode) break;
+        const sidePorts: { side: BoxSide; px: number; py: number }[] = [
+          { side: 'top', px: n.x + n.width / 2, py: n.y },
+          { side: 'bottom', px: n.x + n.width / 2, py: n.y + n.height },
+          { side: 'left', px: n.x, py: n.y + n.height / 2 },
+          { side: 'right', px: n.x + n.width, py: n.y + n.height / 2 },
+        ];
+        for (const sp of sidePorts) {
+          if (Math.hypot(pt.x - sp.px, pt.y - sp.py) <= 18) {
+            matchedNode = n;
+            matchedToSide = sp.side;
+            matchedToOffsetX = 0;
+            matchedToOffsetY = 0;
+            break;
           }
         }
         if (matchedNode) break;
@@ -833,8 +881,12 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
       if (matchedNode) {
         onConnectNodes(wireDrag.fromId, matchedNode.id, undefined, {
           fromOffsetX: wireDrag.fromOffsetX,
+          fromOffsetY: wireDrag.fromOffsetY,
+          fromSide: wireDrag.fromSide,
           fromBranchId: wireDrag.fromBranchId,
           toOffsetX: matchedToOffsetX,
+          toOffsetY: matchedToOffsetY,
+          toSide: matchedToSide,
           branchCb: wireDrag.branchCb,
         });
       }
@@ -2213,38 +2265,67 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   strokeDasharray={edgeDash}
                 />
 
-                {/* Draggable Polyline Vertex Handles when edge has waypoints */}
-                {isSelected && !isTie && hasWaypoints && (
-                  <g>
-                    {edge.waypoints!.map((wp, idx) => (
-                      <rect
-                        key={idx}
-                        x={wp.x - 5}
-                        y={wp.y - 5}
-                        width={10}
-                        height={10}
-                        rx={2}
-                        fill={th.accent}
-                        stroke="#fff"
-                        strokeWidth={1.2}
-                        className="cursor-move"
-                        onMouseDown={(e) => {
-                          e.stopPropagation();
-                          setDraggingPolyVertex({ kind: 'edge', id: edge.id, index: idx });
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedTextItem({ kind: 'edge_cable', edgeId: edge.id, title: `สายไฟ (${edge.fdrNo})` });
-                        }}
-                        onDoubleClick={(e) => {
-                          e.stopPropagation();
-                          const next = edge.waypoints!.filter((_, i) => i !== idx);
-                          onUpdateEdgeRoute(edge.id, { waypoints: next.length ? next : undefined });
-                        }}
-                      />
-                    ))}
-                  </g>
-                )}
+                {/* Draggable Polyline Vertex Handles + Midpoint Insert Handles when edge has waypoints */}
+                {isSelected && !isTie && hasWaypoints && (() => {
+                  const fullPts = [{ x: x1, y: y1 }, ...edge.waypoints!, { x: x2, y: y2 }];
+                  return (
+                    <g>
+                      {fullPts.slice(0, -1).map((a, idx) => {
+                        const b = fullPts[idx + 1];
+                        const mx = Math.round((a.x + b.x) / 2 / 10) * 10;
+                        const my = Math.round((a.y + b.y) / 2 / 10) * 10;
+                        return (
+                          <circle
+                            key={`emid-${idx}`}
+                            cx={mx}
+                            cy={my}
+                            r={4}
+                            fill="#fff"
+                            stroke={th.accent}
+                            strokeWidth={1.3}
+                            className="cursor-pointer"
+                            onMouseDown={(e) => {
+                              e.stopPropagation();
+                              const next = [...edge.waypoints!];
+                              next.splice(idx, 0, { x: mx, y: my });
+                              onUpdateEdgeRoute(edge.id, { waypoints: next });
+                              setDraggingPolyVertex({ kind: 'edge', id: edge.id, index: idx });
+                            }}
+                          >
+                            <title>ลากเพื่อเพิ่มจุดหักมุม</title>
+                          </circle>
+                        );
+                      })}
+                      {edge.waypoints!.map((wp, idx) => (
+                        <rect
+                          key={idx}
+                          x={wp.x - 5}
+                          y={wp.y - 5}
+                          width={10}
+                          height={10}
+                          rx={2}
+                          fill={th.accent}
+                          stroke="#fff"
+                          strokeWidth={1.2}
+                          className="cursor-move"
+                          onMouseDown={(e) => {
+                            e.stopPropagation();
+                            setDraggingPolyVertex({ kind: 'edge', id: edge.id, index: idx });
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedTextItem({ kind: 'edge_cable', edgeId: edge.id, title: `สายไฟ (${edge.fdrNo})` });
+                          }}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation();
+                            const next = edge.waypoints!.filter((_, i) => i !== idx);
+                            onUpdateEdgeRoute(edge.id, { waypoints: next.length ? next : undefined });
+                          }}
+                        />
+                      ))}
+                    </g>
+                  );
+                })()}
 
                 {/* Draggable Wire Handles when edge is selected (standard auto-route) */}
                 {isSelected && !isTie && !hasWaypoints && (
@@ -2948,16 +3029,104 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                     : node.sublabel ?? ''}
                 </text>
 
-                {/* Interactive Breaker & Node Connection Ports */}
+                {/* Interactive Breaker & 4-Side Box Connection Ports */}
                 {!printScope && (() => {
                   const nMains = node.props.mainCbs ?? (node.props.mainCb ? [node.props.mainCb] : []);
                   const nBranches = node.props.branches ?? [];
                   const nBusY = nMains.length > 0 ? 38 : 14;
                   const showPorts = isConnectMode || isPolylineMode || isSingleSelected || Boolean(wireDrag);
 
+                  const handleGenericPortDown = (
+                    e: React.MouseEvent,
+                    side: BoxSide,
+                    px: number,
+                    py: number,
+                    offX = 0,
+                    offY = 0
+                  ) => {
+                    e.stopPropagation();
+                    const absX = node.x + px;
+                    const absY = node.y + py;
+                    if (isPolylineMode) {
+                      if (!polyDraft) {
+                        setPolyDraft({
+                          sourceNodeId: node.id,
+                          fromSide: side,
+                          fromOffsetX: offX,
+                          fromOffsetY: offY,
+                          anchor: { x: absX, y: absY },
+                          points: [],
+                          cursor: { x: absX, y: absY },
+                        });
+                      } else if (polyDraft.sourceNodeId && polyDraft.sourceNodeId !== node.id) {
+                        onConnectNodes(polyDraft.sourceNodeId, node.id, polyDraft.points, {
+                          fromOffsetX: polyDraft.fromOffsetX,
+                          fromOffsetY: polyDraft.fromOffsetY,
+                          fromSide: polyDraft.fromSide,
+                          fromBranchId: polyDraft.fromBranchId,
+                          toSide: side,
+                          toOffsetX: offX,
+                          toOffsetY: offY,
+                          branchCb: polyDraft.branchCb,
+                        });
+                        setPolyDraft(null);
+                      } else if (!polyDraft.sourceNodeId && onUpdateMeta) {
+                        const nextPoly: FreePolyline = {
+                          id: `poly-${Date.now().toString(36)}`,
+                          points: [...polyDraft.points, { x: absX, y: absY }],
+                          color: '#dc2626',
+                          style: 'dashed',
+                          width: 1.8,
+                          showCableLabel: true,
+                          cableText: '(4x10-IEC01\n1x10-IEC01/N,1x4/G)\nIN 1" IMC\n25m',
+                          showCb: false,
+                          cbText: '3P,32 AT\nIC> 10 KA',
+                        };
+                        onUpdateMeta({ polylines: [...(meta.polylines ?? []), nextPoly] });
+                        setPolyDraft(null);
+                      }
+                      return;
+                    }
+                    if (isConnectMode) {
+                      if (!connectSourceId) {
+                        setConnectSourcePort({
+                          nodeId: node.id,
+                          fromSide: side,
+                          fromOffsetX: offX,
+                          fromOffsetY: offY,
+                        });
+                        onSelectNode(node.id);
+                      } else if (connectSourceId !== node.id) {
+                        onConnectNodes(connectSourceId, node.id, undefined, {
+                          fromOffsetX: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.fromOffsetX : undefined,
+                          fromOffsetY: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.fromOffsetY : undefined,
+                          fromSide: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.fromSide : undefined,
+                          fromBranchId: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.fromBranchId : undefined,
+                          toSide: side,
+                          toOffsetX: offX,
+                          toOffsetY: offY,
+                          branchCb: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.branchCb : undefined,
+                        });
+                        setConnectSourcePort(null);
+                      }
+                      return;
+                    }
+                    const pt = toCanvasCoords(e.clientX, e.clientY);
+                    setWireDrag({
+                      fromId: node.id,
+                      fromX: absX,
+                      fromY: absY,
+                      fromSide: side,
+                      fromOffsetX: offX,
+                      fromOffsetY: offY,
+                      cursorX: pt.x,
+                      cursorY: pt.y,
+                    });
+                  };
+
                   return (
                     <g>
-                      {nBranches.length > 0 ? (
+                      {nBranches.length > 0 &&
                         nBranches.map((br, idx) => {
                           const isLc = node.props.busLayout === 'loadcenter';
                           let bx = 0;
@@ -3015,6 +3184,8 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                                   } else if (polyDraft.sourceNodeId && polyDraft.sourceNodeId !== node.id) {
                                     onConnectNodes(polyDraft.sourceNodeId, node.id, polyDraft.points, {
                                       fromOffsetX: polyDraft.fromOffsetX,
+                                      fromOffsetY: polyDraft.fromOffsetY,
+                                      fromSide: polyDraft.fromSide,
                                       fromBranchId: polyDraft.fromBranchId,
                                       branchCb: polyDraft.branchCb,
                                     });
@@ -3060,31 +3231,68 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                               <title>{`ลากสายจากเบรกเกอร์ #${br.circuitNo} (${br.poles}P,${br.ratingA} AT)`}</title>
                             </circle>
                           );
-                        })
-                      ) : showPorts && (
-                        <circle
-                          cx={node.width / 2}
-                          cy={node.height}
-                          r={4.5}
-                          fill="#0ea5e9"
-                          fillOpacity={0.9}
-                          stroke="#fff"
-                          strokeWidth={1.2}
-                          className="cursor-crosshair"
-                          onMouseDown={(e) => {
-                            e.stopPropagation();
-                            const pt = toCanvasCoords(e.clientX, e.clientY);
-                            setWireDrag({
-                              fromId: node.id,
-                              fromX: node.x + node.width / 2,
-                              fromY: node.y + node.height,
-                              cursorX: pt.x,
-                              cursorY: pt.y,
-                            });
-                          }}
-                        >
-                          <title>ลากสายเชื่อมต่อไปยังอุปกรณ์ปลายทาง</title>
-                        </circle>
+                        })}
+
+                      {/* 4-Side Box Ports (Top, Bottom, Left, Right) */}
+                      {showPorts && (
+                        <>
+                          {nMains.length === 0 && (
+                            <circle
+                              cx={node.width / 2}
+                              cy={0}
+                              r={4.5}
+                              fill="#10b981"
+                              fillOpacity={0.9}
+                              stroke="#fff"
+                              strokeWidth={1.2}
+                              className="cursor-crosshair"
+                              onMouseDown={(e) => handleGenericPortDown(e, 'top', node.width / 2, 0)}
+                            >
+                              <title>จุดต่อสายด้านบน</title>
+                            </circle>
+                          )}
+                          {(nBranches.length === 0 || node.props.busLayout === 'loadcenter') && (
+                            <circle
+                              cx={node.width / 2}
+                              cy={node.height}
+                              r={4.5}
+                              fill="#0ea5e9"
+                              fillOpacity={0.9}
+                              stroke="#fff"
+                              strokeWidth={1.2}
+                              className="cursor-crosshair"
+                              onMouseDown={(e) => handleGenericPortDown(e, 'bottom', node.width / 2, node.height)}
+                            >
+                              <title>จุดต่อสายด้านล่าง</title>
+                            </circle>
+                          )}
+                          <circle
+                            cx={0}
+                            cy={node.height / 2}
+                            r={4.5}
+                            fill="#0ea5e9"
+                            fillOpacity={0.9}
+                            stroke="#fff"
+                            strokeWidth={1.2}
+                            className="cursor-crosshair"
+                            onMouseDown={(e) => handleGenericPortDown(e, 'left', 0, node.height / 2)}
+                          >
+                            <title>จุดต่อสายด้านซ้าย</title>
+                          </circle>
+                          <circle
+                            cx={node.width}
+                            cy={node.height / 2}
+                            r={4.5}
+                            fill="#0ea5e9"
+                            fillOpacity={0.9}
+                            stroke="#fff"
+                            strokeWidth={1.2}
+                            className="cursor-crosshair"
+                            onMouseDown={(e) => handleGenericPortDown(e, 'right', node.width, node.height / 2)}
+                          >
+                            <title>จุดต่อสายด้านขวา</title>
+                          </circle>
+                        </>
                       )}
 
                       {nMains.length > 0 && showPorts && nMains.map((m, idx) => {
@@ -3107,7 +3315,10 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                                 e.stopPropagation();
                                 onConnectNodes(polyDraft.sourceNodeId, node.id, polyDraft.points, {
                                   fromOffsetX: polyDraft.fromOffsetX,
+                                  fromOffsetY: polyDraft.fromOffsetY,
+                                  fromSide: polyDraft.fromSide,
                                   fromBranchId: polyDraft.fromBranchId,
+                                  toSide: 'top',
                                   toOffsetX: offX,
                                   branchCb: polyDraft.branchCb,
                                 });
@@ -3119,7 +3330,10 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                                 e.stopPropagation();
                                 onConnectNodes(connectSourceId, node.id, undefined, {
                                   fromOffsetX: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.fromOffsetX : undefined,
+                                  fromOffsetY: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.fromOffsetY : undefined,
+                                  fromSide: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.fromSide : undefined,
                                   fromBranchId: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.fromBranchId : undefined,
+                                  toSide: 'top',
                                   toOffsetX: offX,
                                   branchCb: connectSourcePort?.nodeId === connectSourceId ? connectSourcePort.branchCb : undefined,
                                 });
@@ -3397,6 +3611,38 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                   );
                 })()}
                 {isSelPoly &&
+                  pl.points.slice(0, -1).map((a, idx) => {
+                    const b = pl.points[idx + 1];
+                    const mx = Math.round((a.x + b.x) / 2 / 10) * 10;
+                    const my = Math.round((a.y + b.y) / 2 / 10) * 10;
+                    return (
+                      <circle
+                        key={`pmid-${idx}`}
+                        cx={mx}
+                        cy={my}
+                        r={4}
+                        fill="#fff"
+                        stroke={th.accent}
+                        strokeWidth={1.3}
+                        className="cursor-pointer"
+                        onMouseDown={(e) => {
+                          e.stopPropagation();
+                          if (!onUpdateMeta) return;
+                          const nextPts = [...pl.points];
+                          nextPts.splice(idx + 1, 0, { x: mx, y: my });
+                          onUpdateMeta({
+                            polylines: (meta.polylines ?? []).map((p) =>
+                              p.id === pl.id ? { ...p, points: nextPts } : p
+                            ),
+                          });
+                          setDraggingPolyVertex({ kind: 'free', id: pl.id, index: idx + 1 });
+                        }}
+                      >
+                        <title>ลากเพื่อเพิ่มจุดหักมุม</title>
+                      </circle>
+                    );
+                  })}
+                {isSelPoly &&
                   pl.points.map((pt, idx) => (
                     <rect
                       key={idx}
@@ -3412,6 +3658,17 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                       onMouseDown={(e) => {
                         e.stopPropagation();
                         setDraggingPolyVertex({ kind: 'free', id: pl.id, index: idx });
+                      }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        if (!onUpdateMeta || pl.points.length <= 2) return;
+                        onUpdateMeta({
+                          polylines: (meta.polylines ?? []).map((p) =>
+                            p.id === pl.id
+                              ? { ...p, points: p.points.filter((_, i) => i !== idx) }
+                              : p
+                          ),
+                        });
                       }}
                     />
                   ))}
