@@ -26,6 +26,7 @@ export type NodeCategory =
   | 'hrc_fuse'
   | 'digital_meter'
   | 'ground_rod'
+  | 'text_box'
   | 'load';
 
 export type LoadKind =
@@ -133,6 +134,9 @@ export interface NodeProps {
   mainCb?: PanelBreakerItem;
   mainCbs?: PanelBreakerItem[];
   branches?: PanelBreakerItem[];
+  // Text Box / Note
+  noteText?: string;
+  textAlign?: 'left' | 'center';
 }
 
 export interface PanelBreakerItem {

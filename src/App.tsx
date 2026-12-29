@@ -236,6 +236,18 @@ const PALETTE_ITEMS: {
     height: 54,
   },
   {
+    type: 'text_box',
+    label: 'Text Box',
+    sub: 'กล่องข้อความ / คำอธิบาย',
+    icon: <Lightbulb className="w-4 h-4 text-amber-300" />,
+    defaultProps: {
+      noteText: 'หมายเหตุ / คำอธิบาย:\n- พิมพ์รายละเอียดเพิ่มเติมที่นี่',
+      textAlign: 'left',
+    },
+    width: 220,
+    height: 90,
+  },
+  {
     type: 'load',
     label: 'AIR',
     sub: '25 kW · 3φ (Air Cond)',

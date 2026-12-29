@@ -903,6 +903,57 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             </div>
           )}
 
+          {selectedNode.type === 'text_box' && (
+            <div className="space-y-2 pt-2 border-t border-slate-800">
+              <div className="flex items-center justify-between">
+                <label className="text-[11px] font-semibold text-amber-300">
+                  ข้อความในกล่อง (Note / คำอธิบาย)
+                </label>
+                <div className="flex gap-1">
+                  <button
+                    onClick={() =>
+                      onUpdateNode(selectedNode.id, {
+                        props: { ...selectedNode.props, textAlign: 'left' },
+                      })
+                    }
+                    className={`px-1.5 py-0.5 rounded text-[10px] border ${
+                      (selectedNode.props.textAlign ?? 'left') === 'left'
+                        ? 'border-sky-400 bg-sky-950/60 text-white'
+                        : 'border-slate-700 bg-slate-900 text-slate-400'
+                    }`}
+                  >
+                    ชิดซ้าย
+                  </button>
+                  <button
+                    onClick={() =>
+                      onUpdateNode(selectedNode.id, {
+                        props: { ...selectedNode.props, textAlign: 'center' },
+                      })
+                    }
+                    className={`px-1.5 py-0.5 rounded text-[10px] border ${
+                      selectedNode.props.textAlign === 'center'
+                        ? 'border-sky-400 bg-sky-950/60 text-white'
+                        : 'border-slate-700 bg-slate-900 text-slate-400'
+                    }`}
+                  >
+                    กึ่งกลาง
+                  </button>
+                </div>
+              </div>
+              <textarea
+                rows={6}
+                value={selectedNode.props.noteText ?? ''}
+                onChange={(e) =>
+                  onUpdateNode(selectedNode.id, {
+                    props: { ...selectedNode.props, noteText: e.target.value },
+                  })
+                }
+                placeholder="พิมพ์รายละเอียด / หมายเหตุที่ต้องการอธิบาย..."
+                className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-[11px] leading-relaxed text-slate-100"
+              />
+            </div>
+          )}
+
           {selectedNode.type === 'load' && (
             <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-800">
               <div>

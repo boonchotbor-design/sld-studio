@@ -216,6 +216,8 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
   const [editingEdgeText, setEditingEdgeText] = useState('');
   const [editingPolyLabelId, setEditingPolyLabelId] = useState<string | null>(null);
   const [editingPolyText, setEditingPolyText] = useState('');
+  const [editingTextBoxId, setEditingTextBoxId] = useState<string | null>(null);
+  const [editingTextBoxVal, setEditingTextBoxVal] = useState('');
   const [selectedTextItem, setSelectedTextItem] = useState<{
     kind: 'node_label' | 'node_sublabel' | 'main_cb' | 'branch_cb' | 'edge_cb' | 'edge_cable';
     nodeId?: string;
@@ -2981,6 +2983,80 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                     </React.Fragment>
                   );
                 })}
+                {node.type === 'text_box' ? (() => {
+                  const rawNote = node.props.noteText ?? node.sublabel ?? '';
+                  const noteLines = rawNote.split('\n');
+                  const tFs = node.labelFontScale ?? node.fontScale ?? 1;
+                  const lineH = 13 * tFs;
+                  const isCenter = node.props.textAlign === 'center';
+                  const isEditingThisBox = editingTextBoxId === node.id;
+                  return (
+                    <g
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        setEditingTextBoxId(node.id);
+                        setEditingTextBoxVal(rawNote);
+                      }}
+                    >
+                      {isEditingThisBox ? (
+                        <foreignObject
+                          x={6}
+                          y={6}
+                          width={Math.max(80, node.width - 12)}
+                          height={Math.max(40, node.height - 12)}
+                          onMouseDown={(e) => e.stopPropagation()}
+                        >
+                          <textarea
+                            autoFocus
+                            value={editingTextBoxVal}
+                            onChange={(e) => setEditingTextBoxVal(e.target.value)}
+                            onBlur={() => {
+                              onUpdateNode?.(node.id, {
+                                props: { ...node.props, noteText: editingTextBoxVal },
+                              });
+                              setEditingTextBoxId(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Escape') {
+                                setEditingTextBoxId(null);
+                              } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                                onUpdateNode?.(node.id, {
+                                  props: { ...node.props, noteText: editingTextBoxVal },
+                                });
+                                setEditingTextBoxId(null);
+                              }
+                            }}
+                            className="w-full h-full p-1 text-[10px] leading-snug bg-white text-slate-900 border border-sky-500 rounded outline-none resize-none"
+                          />
+                        </foreignObject>
+                      ) : (
+                        noteLines.map((ln, li) => (
+                          <text
+                            key={li}
+                            x={isCenter ? node.width / 2 : 10}
+                            y={18 + li * lineH}
+                            textAnchor={isCenter ? 'middle' : 'start'}
+                            fill={li === 0 ? th.textMain : th.textSub}
+                            fontSize={(li === 0 ? 9.5 : 8.5) * tFs}
+                            fontWeight={li === 0 ? '700' : '500'}
+                            className="cursor-pointer"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedTextItem({
+                                kind: 'node_label',
+                                nodeId: node.id,
+                                title: 'Text Box',
+                              });
+                            }}
+                          >
+                            {ln}
+                          </text>
+                        ))
+                      )}
+                    </g>
+                  );
+                })() : (
+                <>
                 <text
                   x={node.width / 2}
                   y={
@@ -3028,9 +3104,11 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                     ? `${busInfo.totalKw.toFixed(1)} kW · Isc ${busInfo.iscKa.toFixed(1)} kA`
                     : node.sublabel ?? ''}
                 </text>
+                </>
+                )}
 
                 {/* Interactive Breaker & 4-Side Box Connection Ports */}
-                {!printScope && (() => {
+                {!printScope && node.type !== 'text_box' && (() => {
                   const nMains = node.props.mainCbs ?? (node.props.mainCb ? [node.props.mainCb] : []);
                   const nBranches = node.props.branches ?? [];
                   const nBusY = nMains.length > 0 ? 38 : 14;
