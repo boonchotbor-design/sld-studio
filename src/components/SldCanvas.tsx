@@ -3233,69 +3233,67 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                           );
                         })}
 
-                      {/* 4-Side Box Ports (Top, Bottom, Left, Right) */}
-                      {showPorts && (
-                        <>
-                          {nMains.length === 0 && (
-                            <circle
-                              cx={node.width / 2}
-                              cy={0}
-                              r={4.5}
-                              fill="#10b981"
-                              fillOpacity={0.9}
-                              stroke="#fff"
-                              strokeWidth={1.2}
-                              className="cursor-crosshair"
-                              onMouseDown={(e) => handleGenericPortDown(e, 'top', node.width / 2, 0)}
-                            >
-                              <title>จุดต่อสายด้านบน</title>
-                            </circle>
-                          )}
-                          {(nBranches.length === 0 || node.props.busLayout === 'loadcenter') && (
-                            <circle
-                              cx={node.width / 2}
-                              cy={node.height}
-                              r={4.5}
-                              fill="#0ea5e9"
-                              fillOpacity={0.9}
-                              stroke="#fff"
-                              strokeWidth={1.2}
-                              className="cursor-crosshair"
-                              onMouseDown={(e) => handleGenericPortDown(e, 'bottom', node.width / 2, node.height)}
-                            >
-                              <title>จุดต่อสายด้านล่าง</title>
-                            </circle>
-                          )}
+                      {/* 4-Side Box Ports (Top, Bottom, Left, Right) — always available on every box */}
+                      <>
+                        {nMains.length === 0 && (
                           <circle
-                            cx={0}
-                            cy={node.height / 2}
-                            r={4.5}
+                            cx={node.width / 2}
+                            cy={0}
+                            r={showPorts ? 4.5 : 3.2}
                             fill="#0ea5e9"
-                            fillOpacity={0.9}
+                            fillOpacity={showPorts ? 0.92 : 0.35}
                             stroke="#fff"
-                            strokeWidth={1.2}
+                            strokeWidth={showPorts ? 1.2 : 0.6}
                             className="cursor-crosshair"
-                            onMouseDown={(e) => handleGenericPortDown(e, 'left', 0, node.height / 2)}
+                            onMouseDown={(e) => handleGenericPortDown(e, 'top', node.width / 2, 0)}
                           >
-                            <title>จุดต่อสายด้านซ้าย</title>
+                            <title>จุดต่อสายด้านบน</title>
                           </circle>
+                        )}
+                        {(nBranches.length === 0 || node.props.busLayout === 'loadcenter') && (
                           <circle
-                            cx={node.width}
-                            cy={node.height / 2}
-                            r={4.5}
+                            cx={node.width / 2}
+                            cy={node.height}
+                            r={showPorts ? 4.5 : 3.2}
                             fill="#0ea5e9"
-                            fillOpacity={0.9}
+                            fillOpacity={showPorts ? 0.92 : 0.35}
                             stroke="#fff"
-                            strokeWidth={1.2}
+                            strokeWidth={showPorts ? 1.2 : 0.6}
                             className="cursor-crosshair"
-                            onMouseDown={(e) => handleGenericPortDown(e, 'right', node.width, node.height / 2)}
+                            onMouseDown={(e) => handleGenericPortDown(e, 'bottom', node.width / 2, node.height)}
                           >
-                            <title>จุดต่อสายด้านขวา</title>
+                            <title>จุดต่อสายด้านล่าง</title>
                           </circle>
-                        </>
-                      )}
+                        )}
+                        <circle
+                          cx={0}
+                          cy={node.height / 2}
+                          r={showPorts ? 4.5 : 3.2}
+                          fill="#0ea5e9"
+                          fillOpacity={showPorts ? 0.92 : 0.35}
+                          stroke="#fff"
+                          strokeWidth={showPorts ? 1.2 : 0.6}
+                          className="cursor-crosshair"
+                          onMouseDown={(e) => handleGenericPortDown(e, 'left', 0, node.height / 2)}
+                        >
+                          <title>จุดต่อสายด้านซ้าย</title>
+                        </circle>
+                        <circle
+                          cx={node.width}
+                          cy={node.height / 2}
+                          r={showPorts ? 4.5 : 3.2}
+                          fill="#0ea5e9"
+                          fillOpacity={showPorts ? 0.92 : 0.35}
+                          stroke="#fff"
+                          strokeWidth={showPorts ? 1.2 : 0.6}
+                          className="cursor-crosshair"
+                          onMouseDown={(e) => handleGenericPortDown(e, 'right', node.width, node.height / 2)}
+                        >
+                          <title>จุดต่อสายด้านขวา</title>
+                        </circle>
+                      </>
 
-                      {nMains.length > 0 && showPorts && nMains.map((m, idx) => {
+                      {nMains.length > 0 && nMains.map((m, idx) => {
                         const mSpacing = (node.width - 24) / Math.max(1, nMains.length);
                         const mx = 12 + mSpacing * idx + mSpacing / 2;
                         const offX = Number((mx - node.width / 2).toFixed(1));
@@ -3304,11 +3302,11 @@ export const SldCanvas: React.FC<SldCanvasProps> = ({
                             key={`mport-${m.id}`}
                             cx={mx}
                             cy={4}
-                            r={4.5}
+                            r={showPorts ? 4.5 : 3.2}
                             fill="#10b981"
-                            fillOpacity={0.9}
+                            fillOpacity={showPorts ? 0.92 : 0.35}
                             stroke="#fff"
-                            strokeWidth={1.2}
+                            strokeWidth={showPorts ? 1.2 : 0.6}
                             className="cursor-crosshair"
                             onMouseDown={(e) => {
                               if (isPolylineMode && polyDraft && polyDraft.sourceNodeId && polyDraft.sourceNodeId !== node.id) {
